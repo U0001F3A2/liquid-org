@@ -1,0 +1,17 @@
+{
+  "name": "liquid-org",
+  "version": "0.8.1-alpha.0",
+  "description": "Run a task as an evolved multi-agent ORG. The compose-org skill makes the running Claude embody a proven team — one subagent per specialist talent — then grades and records the result so good teams get reused on similar future tasks. Backed by the liquid-org CLI (plan / compose / record).",
+  "author": {
+    "name": "U0001F3A2"
+  },
+  "repository": "https://github.com/U0001F3A2/liquid-org",
+  "keywords": [
+    "multi-agent",
+    "agent-orchestration",
+    "self-evolving",
+    "subagents",
+    "compose",
+    "agent-org"
+  ]
+}

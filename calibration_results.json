@@ -1,0 +1,296 @@
+{
+  "error-msg-preservation": {
+    "pass_rate": 0.6,
+    "mean_composite": -0.05773502691896244,
+    "composites": [
+      0.0,
+      0.0,
+      0.0,
+      -1.1547005383792512,
+      0.866025403784439
+    ],
+    "applies": [
+      true,
+      false,
+      true,
+      false,
+      true
+    ],
+    "in_variance_band": true,
+    "duration_s": 123.5,
+    "n_trials": 5
+  },
+  "partial-bug-cosmetic": {
+    "pass_rate": 0.8,
+    "mean_composite": 0.3264643048635657,
+    "composites": [
+      0.7302967433402219,
+      -1.2909944487358054,
+      0.8017837257372733,
+      0.7245688373094719,
+      0.6666666666666669
+    ],
+    "applies": [
+      true,
+      false,
+      true,
+      true,
+      true
+    ],
+    "in_variance_band": false,
+    "duration_s": 93.0,
+    "n_trials": 5
+  },
+  "multi-file-aliased-rename": {
+    "pass_rate": 0.0,
+    "mean_composite": -2.142074172328559,
+    "composites": [
+      -3.0,
+      -2.62743393654514,
+      -1.9768395829814076,
+      -1.6539225079455597,
+      -1.452174834170688
+    ],
+    "applies": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "in_variance_band": false,
+    "duration_s": 84.9,
+    "n_trials": 5
+  },
+  "implicit-edge-cases": {
+    "pass_rate": 0.2,
+    "mean_composite": 0.24534273086992422,
+    "composites": [
+      0.873862897505303,
+      0.09190182776172588,
+      0.08930885613782123,
+      0.08692269873603518,
+      0.08471737420873575
+    ],
+    "applies": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ],
+    "in_variance_band": false,
+    "duration_s": 82.3,
+    "n_trials": 5
+  },
+  "format-preservation": {
+    "pass_rate": 1.0,
+    "mean_composite": 0.07909919960501292,
+    "composites": [
+      0.08267123063134307,
+      0.08076606470596864,
+      0.07898644934440109,
+      0.07731921410338588,
+      0.07575303923996596
+    ],
+    "applies": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "in_variance_band": false,
+    "duration_s": 85.8,
+    "n_trials": 5
+  },
+  "dict-to-dataclass": {
+    "pass_rate": 1.0,
+    "mean_composite": 0.9343524671149588,
+    "composites": [
+      1.00275482615608,
+      0.9648273510561362,
+      0.9309493362512627,
+      0.900444773933747,
+      0.8727860481775682
+    ],
+    "applies": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "in_variance_band": false,
+    "duration_s": 75.3,
+    "n_trials": 5
+  },
+  "cross-module-coupling": {
+    "pass_rate": 0.0,
+    "mean_composite": -1.7335752521362593,
+    "composites": [
+      -1.9776271575582507,
+      -1.8307456929526886,
+      -1.7125571028913507,
+      -1.614787541028464,
+      -1.5321587662505434
+    ],
+    "applies": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "in_variance_band": false,
+    "duration_s": 81.7,
+    "n_trials": 5
+  },
+  "silent-semantic-change": {
+    "pass_rate": 1.0,
+    "mean_composite": 0.15799441406980977,
+    "composites": [
+      0.16234712546665805,
+      0.16008148961822843,
+      0.15790812777631816,
+      0.15582094231525803,
+      0.15381438517258617
+    ],
+    "applies": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "in_variance_band": false,
+    "duration_s": 80.5,
+    "n_trials": 5
+  },
+  "flatten-nested-ifs": {
+    "pass_rate": 0.8,
+    "mean_composite": -0.1697132987748341,
+    "composites": [
+      -1.5839268415863867,
+      0.18715913489535957,
+      0.18489364158693328,
+      0.18270850071074798,
+      0.18059907051917543
+    ],
+    "applies": [
+      false,
+      true,
+      true,
+      true,
+      true
+    ],
+    "in_variance_band": false,
+    "duration_s": 93.8,
+    "n_trials": 5
+  },
+  "list-to-generator": {
+    "pass_rate": 0.2,
+    "mean_composite": -1.177587916290363,
+    "composites": [
+      -1.6070496867403241,
+      -1.5461093797767562,
+      0.23940056762822595,
+      -1.51189558181464,
+      -1.4622855007483202
+    ],
+    "applies": [
+      false,
+      false,
+      true,
+      false,
+      false
+    ],
+    "in_variance_band": false,
+    "duration_s": 85.6,
+    "n_trials": 5
+  },
+  "csv-quote-handling": {
+    "pass_rate": 0.4,
+    "mean_composite": 0.608926769575474,
+    "composites": [
+      1.1440725992988943,
+      0.26709882604710683,
+      0.26438404013561534,
+      1.1287989517467105,
+      0.24027943064904303
+    ],
+    "applies": [
+      true,
+      false,
+      false,
+      true,
+      false
+    ],
+    "in_variance_band": true,
+    "duration_s": 297.6,
+    "n_trials": 5
+  },
+  "dict-key-ordering": {
+    "pass_rate": 0.6,
+    "mean_composite": 0.35427955541748163,
+    "composites": [
+      1.110660359230685,
+      -1.5242295962449242,
+      1.1029182281626482,
+      1.0820487859389991,
+      0
+    ],
+    "applies": [
+      true,
+      false,
+      true,
+      true,
+      false
+    ],
+    "in_variance_band": true,
+    "duration_s": 95.7,
+    "n_trials": 5
+  },
+  "exception-type-precision": {
+    "pass_rate": 1.0,
+    "mean_composite": 0.20032666934115814,
+    "composites": [
+      0.20373397495506218,
+      0.2019870246193851,
+      0.2002842784294289,
+      0.19862390217860748,
+      0.19700416652330713
+    ],
+    "applies": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "in_variance_band": false,
+    "duration_s": 82.9,
+    "n_trials": 5
+  },
+  "partial-bug-three": {
+    "pass_rate": 1.0,
+    "mean_composite": 1.0541882826517548,
+    "composites": [
+      1.088787733773738,
+      1.0706393681891293,
+      1.0533736087428616,
+      1.036921040370566,
+      1.0212196621824796
+    ],
+    "applies": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "in_variance_band": false,
+    "duration_s": 202.1,
+    "n_trials": 5
+  }
+}

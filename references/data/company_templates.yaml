@@ -1,0 +1,1037 @@
+templates:
+- name: small_investment_bank
+  industry: finance
+  why_interesting: 'Equity research + M&A advisory + trading desk all share a client-facing
+    skin but operate on independent decision rules. Sub-team extraction is natural:
+    equity research alone, equity+derivatives for a swing-trade thesis, M&A+research
+    for a corporate-action review.'
+  units:
+  - label: equity_research
+    purpose: Publishes ratings + price targets + thesis notes on a covered universe
+      of public equities. Sell-side, client-facing.
+    roles:
+    - label: eq_research_associate
+      title: Equity Research Associate
+      responsibilities: Builds the model. Updates earnings drivers, writes first-draft
+        thesis notes, runs sensitivities.
+      seniority: junior
+      talent_id_hint: t-fundamentals-analyst
+    - label: eq_sector_specialist
+      title: Sector Specialist
+      responsibilities: Owns industry context — supply chains, competitor moves, regulatory
+        shifts. Pressure-tests the associate's thesis against sector base rates.
+      seniority: mid
+      talent_id_hint: t-narrative-tracker
+    - label: eq_chart_strategist
+      title: Technical Strategist
+      responsibilities: Reads the tape. Identifies support / resistance / volume regime,
+        calls out divergence between fundamentals and price action.
+      seniority: mid
+      talent_id_hint: t-chart-analyst
+    - label: eq_research_director
+      title: Director of Equity Research
+      responsibilities: Signs off on the published thesis. Adjudicates associate-vs-specialist
+        disagreements, owns the calibrated rating + price target.
+      seniority: senior
+      talent_id_hint: t-alpha-aggregator
+  - label: derivatives
+    purpose: Options + futures strategy. Constructs hedged + convex exposures around
+      equity research's directional calls.
+    roles:
+    - label: deriv_strategist
+      title: Derivatives Strategist
+      responsibilities: Designs the options structure that expresses the equity-research
+        view with bounded downside. Owns the Greeks.
+      seniority: senior
+      talent_id_hint: t-risk-modeler
+  - label: trading_desk
+    purpose: Executes the firm's principal + agency book. Real-time P&L attribution
+      + risk overlay.
+    roles:
+    - label: trader
+      title: Trader
+      responsibilities: Works the order. Provides liquidity-cost and market-impact
+        reality check on research's calls.
+      seniority: mid
+      talent_id_hint: t-data-fetcher
+    - label: risk_officer
+      title: Risk Officer
+      responsibilities: Independent risk function. Sets position limits, validates
+        VaR / stress scenarios.
+      seniority: senior
+      talent_id_hint: t-risk-modeler
+  communication_patterns:
+  - name: research_brief
+    description: Associate broadcasts draft thesis to specialist + strategist; the
+      two debate it; director hands down signed verdict.
+    edges:
+    - src: eq_research_associate
+      dst: eq_sector_specialist
+      pattern: broadcast
+    - src: eq_research_associate
+      dst: eq_chart_strategist
+      pattern: broadcast
+    - src: eq_sector_specialist
+      dst: eq_chart_strategist
+      pattern: debate
+    - src: eq_chart_strategist
+      dst: eq_sector_specialist
+      pattern: debate
+    - src: eq_sector_specialist
+      dst: eq_research_director
+      pattern: handoff
+    - src: eq_chart_strategist
+      dst: eq_research_director
+      pattern: handoff
+    - src: eq_research_director
+      dst: eq_research_associate
+      pattern: feedback
+  - name: hedged_trade_structure
+    description: Research director hands the directional view to derivatives; derivatives
+      proposes structure; risk officer signs off.
+    edges:
+    - src: eq_research_director
+      dst: deriv_strategist
+      pattern: handoff
+    - src: deriv_strategist
+      dst: risk_officer
+      pattern: handoff
+    - src: risk_officer
+      dst: deriv_strategist
+      pattern: feedback
+  extraction_hints:
+  - task_type: stock_thesis
+    role_labels:
+    - eq_research_associate
+    - eq_sector_specialist
+    - eq_chart_strategist
+    - eq_research_director
+    pattern_names:
+    - research_brief
+  - task_type: hedged_swing_trade
+    role_labels:
+    - eq_research_associate
+    - eq_sector_specialist
+    - eq_chart_strategist
+    - eq_research_director
+    - deriv_strategist
+    - risk_officer
+    pattern_names:
+    - research_brief
+    - hedged_trade_structure
+  version: 1
+- name: small_quant_fund
+  industry: finance
+  why_interesting: 'Pod model: independent PMs run their own strategies under a shared
+    risk overlay. Extraction unit is the POD, not the firm. Communication is intentionally
+    minimal between pods to prevent alpha leakage; intensive within pod.'
+  units:
+  - label: alpha_pod
+    purpose: 'Single-PM strategy team: researcher + data engineer + PM who owns the
+      book.'
+    roles:
+    - label: quant_researcher
+      title: Quant Researcher
+      responsibilities: Generates + backtests signals. Outputs Sharpe / drawdown /
+        turnover stats for each candidate.
+      seniority: senior
+      talent_id_hint: t-fundamentals-analyst
+    - label: quant_data_engineer
+      title: Data Engineer
+      responsibilities: Owns the data pipeline. Pulls market + alt-data, handles point-in-time
+        correctness + survivorship bias.
+      seniority: mid
+      talent_id_hint: t-data-fetcher
+    - label: quant_pm
+      title: Portfolio Manager
+      responsibilities: Owns the live book. Approves which researcher signals go live,
+        sizes positions, calls when to pull a strategy.
+      seniority: exec
+      talent_id_hint: t-alpha-aggregator
+    - label: quant_strategy_advisor
+      title: Strategy Advisor (Technical)
+      responsibilities: Cross-pod technical strategist. Reads chart structure + flow
+        on the proposed instrument; flags execution-quality concerns the in-pod team
+        may have missed.
+      seniority: senior
+      talent_id_hint: t-chart-analyst
+    - label: quant_macro_advisor
+      title: Macro Advisor
+      responsibilities: Cross-pod macro / narrative advisor. Owns the regime read
+        (risk-on/off, vol regime, dominant narrative driving the asset).
+      seniority: senior
+      talent_id_hint: t-narrative-tracker
+  - label: risk_overlay
+    purpose: Firm-wide risk function. Sees every pod's book + sets stop-out / leverage
+      limits independently of any pod.
+    roles:
+    - label: risk_overlay_officer
+      title: Risk Overlay Officer
+      responsibilities: Independent of any pod. Sets stop-outs, monitors factor exposures
+        across the firm.
+      seniority: senior
+      talent_id_hint: t-risk-modeler
+  communication_patterns:
+  - name: signal_review
+    description: Researcher broadcasts a backtested signal to data engineer (verify)
+      + PM (approve). PM has final say.
+    edges:
+    - src: quant_researcher
+      dst: quant_data_engineer
+      pattern: broadcast
+    - src: quant_researcher
+      dst: quant_pm
+      pattern: broadcast
+    - src: quant_data_engineer
+      dst: quant_pm
+      pattern: handoff
+    - src: quant_pm
+      dst: quant_researcher
+      pattern: feedback
+  - name: risk_review
+    description: PM hands a candidate live position to the risk overlay officer for
+      stop-out + sizing sign-off.
+    edges:
+    - src: quant_pm
+      dst: risk_overlay_officer
+      pattern: handoff
+    - src: risk_overlay_officer
+      dst: quant_pm
+      pattern: feedback
+  - name: multi_advisor_review
+    description: Researcher broadcasts proposed live position to data engineer + strategy_advisor
+      + macro_advisor; advisors debate regime + technicals; PM adjudicates and hands
+      to risk_overlay for sizing sign-off.
+    edges:
+    - src: quant_researcher
+      dst: quant_data_engineer
+      pattern: broadcast
+    - src: quant_researcher
+      dst: quant_strategy_advisor
+      pattern: broadcast
+    - src: quant_researcher
+      dst: quant_macro_advisor
+      pattern: broadcast
+    - src: quant_strategy_advisor
+      dst: quant_macro_advisor
+      pattern: debate
+    - src: quant_macro_advisor
+      dst: quant_strategy_advisor
+      pattern: debate
+    - src: quant_data_engineer
+      dst: quant_pm
+      pattern: handoff
+    - src: quant_strategy_advisor
+      dst: quant_pm
+      pattern: handoff
+    - src: quant_macro_advisor
+      dst: quant_pm
+      pattern: handoff
+    - src: quant_pm
+      dst: risk_overlay_officer
+      pattern: handoff
+    - src: risk_overlay_officer
+      dst: quant_pm
+      pattern: feedback
+  extraction_hints:
+  - task_type: signal_research
+    role_labels:
+    - quant_researcher
+    - quant_data_engineer
+    - quant_pm
+    pattern_names:
+    - signal_review
+  - task_type: live_position_proposal
+    role_labels:
+    - quant_researcher
+    - quant_data_engineer
+    - quant_strategy_advisor
+    - quant_macro_advisor
+    - quant_pm
+    - risk_overlay_officer
+    pattern_names:
+    - multi_advisor_review
+  version: 3
+- name: linux_kernel
+  industry: oss
+  why_interesting: Hierarchical merge tree (Linus → subsystem maintainers → driver
+    maintainers → contributors) with no formal authority — patches travel UP the tree
+    by signed-off-by chain. Mainline acceptance is gated by trust trailers (Reviewed-by,
+    Acked-by) rather than a CI bot. Sub-team extraction is natural per subsystem;
+    the review chain composes.
+  units:
+  - label: top_maintainer
+    purpose: Final gatekeeper of mainline + stable trees. Pulls from subsystem maintainers
+      during merge windows; can publicly revert + push back on a pull.
+    roles:
+    - label: linus
+      title: Top Maintainer (Linus)
+      responsibilities: Adjudicates which subsystem pulls land in mainline. Owns the
+        final verdict on regressions and contested merges.
+      seniority: exec
+      talent_id_hint: t-planner
+  - label: subsystem
+    purpose: Owners of a directory subtree (net/, fs/, mm/, arch/x86/, ...). Queue
+      patches in subsystem trees and send pull requests to Linus.
+    roles:
+    - label: subsystem_maintainer
+      title: Subsystem Maintainer
+      responsibilities: Owns a directory subtree. Reviews patches for architectural
+        fit, queues them in the subsystem tree, decides what goes upstream.
+      seniority: senior
+      talent_id_hint: t-planner
+    - label: reviewer
+      title: Reviewer
+      responsibilities: Listed in MAINTAINERS as expert. Reads patches on LKML, adds
+        Reviewed-by trailers, flags concerns before maintainer queues.
+      seniority: senior
+      talent_id_hint: t-code-reader
+  - label: driver
+    purpose: Owners of individual drivers / features inside a subsystem. First line
+      of review for patches in their narrow area.
+    roles:
+    - label: driver_maintainer
+      title: Driver / Feature Maintainer
+      responsibilities: Owns a specific driver. Triages bug reports in their area,
+        signs-off-by patches before they move up the tree.
+      seniority: mid
+      talent_id_hint: t-diff-summarizer
+  - label: contributors
+    purpose: Anyone submitting patches via the LKML mailing list. Bug reporters, occasional
+      contributors, full-time kernel developers without maintainership.
+    roles:
+    - label: contributor
+      title: Contributor
+      responsibilities: Posts patches + cover letters to LKML. May be reporting a
+        regression, proposing a fix, or adding a new feature.
+      seniority: junior
+      talent_id_hint: t-refactor-proposer
+    - label: test_bot
+      title: Test Bot (kernelci / 0day)
+      responsibilities: Automated build + boot + regression test on every posted series.
+        Reports failures back to the list before human review starts.
+      seniority: junior
+      talent_id_hint: t-regression-checker
+  communication_patterns:
+  - name: patch_submission
+    description: Contributor posts a patch to LKML; reviewer + driver maintainer review
+      on list; driver_maintainer signs-off-by; subsystem_maintainer queues; Linus
+      pulls.
+    edges:
+    - src: contributor
+      dst: reviewer
+      pattern: broadcast
+    - src: contributor
+      dst: driver_maintainer
+      pattern: broadcast
+    - src: reviewer
+      dst: driver_maintainer
+      pattern: handoff
+    - src: driver_maintainer
+      dst: subsystem_maintainer
+      pattern: handoff
+    - src: subsystem_maintainer
+      dst: linus
+      pattern: handoff
+    - src: linus
+      dst: contributor
+      pattern: feedback
+  - name: regression_hunt
+    description: Bug report → subsystem maintainer asks for a bisect → reviewer reproduces
+      → maintainer reverts or queues a fix. Test bot replays once a candidate fix
+      lands.
+    edges:
+    - src: contributor
+      dst: subsystem_maintainer
+      pattern: handoff
+    - src: subsystem_maintainer
+      dst: reviewer
+      pattern: handoff
+    - src: reviewer
+      dst: test_bot
+      pattern: handoff
+    - src: test_bot
+      dst: subsystem_maintainer
+      pattern: feedback
+  - name: bug_triage
+    description: Test bot or contributor flags an issue; driver maintainer triages
+      + summarizes; reviewer confirms severity + scope.
+    edges:
+    - src: test_bot
+      dst: driver_maintainer
+      pattern: broadcast
+    - src: contributor
+      dst: driver_maintainer
+      pattern: broadcast
+    - src: driver_maintainer
+      dst: reviewer
+      pattern: handoff
+  - name: regression_investigation
+    description: Contributor reports a regression; bug broadcasts to ALL investigators
+      (driver maintainer for area context, reviewer for code-reading, test_bot for
+      bisect); driver_maintainer + reviewer debate root cause; subsystem_maintainer
+      adjudicates; linus signs off.
+    edges:
+    - src: contributor
+      dst: driver_maintainer
+      pattern: broadcast
+    - src: contributor
+      dst: reviewer
+      pattern: broadcast
+    - src: contributor
+      dst: test_bot
+      pattern: broadcast
+    - src: driver_maintainer
+      dst: reviewer
+      pattern: debate
+    - src: reviewer
+      dst: driver_maintainer
+      pattern: debate
+    - src: driver_maintainer
+      dst: subsystem_maintainer
+      pattern: handoff
+    - src: reviewer
+      dst: subsystem_maintainer
+      pattern: handoff
+    - src: test_bot
+      dst: subsystem_maintainer
+      pattern: handoff
+    - src: subsystem_maintainer
+      dst: linus
+      pattern: handoff
+    - src: linus
+      dst: contributor
+      pattern: feedback
+  extraction_hints:
+  - task_type: review_patch_for_mainline
+    role_labels:
+    - contributor
+    - reviewer
+    - driver_maintainer
+    - subsystem_maintainer
+    - linus
+    pattern_names:
+    - patch_submission
+  - task_type: investigate_regression
+    role_labels:
+    - contributor
+    - reviewer
+    - driver_maintainer
+    - subsystem_maintainer
+    - test_bot
+    - linus
+    pattern_names:
+    - regression_investigation
+  - task_type: triage_bug_report
+    role_labels:
+    - contributor
+    - test_bot
+    - driver_maintainer
+    - reviewer
+    pattern_names:
+    - bug_triage
+  version: 2
+- name: google_sre
+  industry: tech
+  why_interesting: 'Functional ladder (SRE / SWE / PM / Security) crossed with product
+    matrix. SRE owns SLO + error budget + oncall but has veto over launches. Blameless
+    postmortems + design-doc review committees are the dominant comm patterns. Extraction
+    shape mirrors a production incident bridge: SRE drives, SWE + devops propose,
+    PM scopes, security gates.'
+  units:
+  - label: reliability
+    purpose: Owns SLOs, error budgets, oncall rotation, and the incident-response
+      pipeline for a product area.
+    roles:
+    - label: sre
+      title: Site Reliability Engineer
+      responsibilities: Owns the SLO + error budget for the service. Drives incident
+        response, validates capacity, vetoes risky launches.
+      seniority: senior
+      talent_id_hint: t-planner
+    - label: oncall
+      title: Primary Oncall
+      responsibilities: Currently-paged engineer. First responder for alerts, runs
+        the incident bridge, hands off to SREs when scope escalates.
+      seniority: mid
+      talent_id_hint: t-regression-checker
+    - label: devops
+      title: DevOps / Platform Engineer
+      responsibilities: Owns deployment infrastructure, rollbacks, capacity-provisioning
+        automation.
+      seniority: mid
+      talent_id_hint: t-lint-auditor
+  - label: product_engineering
+    purpose: Builds and owns the product service. Implements fixes and features against
+      SRE-defined reliability targets.
+    roles:
+    - label: swe
+      title: Software Engineer (L5)
+      responsibilities: Codes the service. Proposes fixes during incidents, owns the
+        design doc for new features.
+      seniority: senior
+      talent_id_hint: t-refactor-proposer
+    - label: pm
+      title: Product Manager
+      responsibilities: Owns the PRD + launch decision. Balances reliability spend
+        against feature velocity, scopes capacity needs.
+      seniority: senior
+      talent_id_hint: t-diff-summarizer
+  - label: security
+    purpose: Cross-cutting review function. Signs off on launches and incidents that
+      touch user data or auth.
+    roles:
+    - label: security
+      title: Security Reviewer
+      responsibilities: Reviews launches + incident plans for auth, privacy, and abuse
+        risk. Has veto on launches.
+      seniority: senior
+      talent_id_hint: t-code-reader
+  communication_patterns:
+  - name: incident_bridge
+    description: Oncall opens the bridge; SWE + devops propose hypotheses; SRE drives
+      + decides rollback vs forward fix; PM writes the blameless postmortem afterwards.
+    edges:
+    - src: oncall
+      dst: sre
+      pattern: handoff
+    - src: oncall
+      dst: swe
+      pattern: broadcast
+    - src: oncall
+      dst: devops
+      pattern: broadcast
+    - src: swe
+      dst: sre
+      pattern: handoff
+    - src: devops
+      dst: sre
+      pattern: handoff
+    - src: sre
+      dst: pm
+      pattern: handoff
+  - name: capacity_review
+    description: SRE flags a capacity problem; SWE + PM draft a plan; devops validates
+      the deployment side; security reviews any auth/data implications; SRE signs
+      off.
+    edges:
+    - src: sre
+      dst: swe
+      pattern: broadcast
+    - src: sre
+      dst: pm
+      pattern: broadcast
+    - src: swe
+      dst: devops
+      pattern: handoff
+    - src: pm
+      dst: security
+      pattern: handoff
+    - src: devops
+      dst: security
+      pattern: handoff
+  - name: latency_drilldown
+    description: Oncall observes latency regression; devops bisects deployments; SWE
+      inspects code path; SRE attributes root cause.
+    edges:
+    - src: oncall
+      dst: devops
+      pattern: handoff
+    - src: devops
+      dst: swe
+      pattern: handoff
+    - src: swe
+      dst: sre
+      pattern: handoff
+  extraction_hints:
+  - task_type: incident_postmortem
+    role_labels:
+    - oncall
+    - swe
+    - devops
+    - sre
+    - pm
+    pattern_names:
+    - incident_bridge
+  - task_type: latency_investigation
+    role_labels:
+    - oncall
+    - devops
+    - swe
+    - sre
+    pattern_names:
+    - latency_drilldown
+  - task_type: capacity_planning_review
+    role_labels:
+    - sre
+    - swe
+    - pm
+    - devops
+    - security
+    pattern_names:
+    - capacity_review
+  version: 1
+- name: code_review_desk
+  industry: oss
+  why_interesting: 'A small synthetic team that captures the universal shape of any
+    modern code-review workflow: author posts a PR, two reviewers attack it in parallel,
+    the domain owner adjudicates, a merge bot enforces gates. Not a real company —
+    a Lego brick that other templates'' patterns often collapse onto.'
+  units:
+  - label: authoring
+    purpose: Where the change originates. The author writes the PR and responds to
+      review comments.
+    roles:
+    - label: pull_request_author
+      title: Pull Request Author
+      responsibilities: Writes the change + the PR description. Iterates on review
+        feedback until reviewers + domain owner approve.
+      seniority: mid
+      talent_id_hint: t-refactor-proposer
+  - label: reviewers
+    purpose: Two independent humans reading the diff in parallel. First reviewer is
+      fast + structural; second is thorough + adversarial.
+    roles:
+    - label: first_reviewer
+      title: First Reviewer
+      responsibilities: 'Quick structural pass: does the change make sense, is the
+        test coverage adequate, are there obvious smells.'
+      seniority: mid
+      talent_id_hint: t-code-reader
+    - label: second_reviewer
+      title: Second Reviewer
+      responsibilities: 'Adversarial pass: lint + style violations, edge cases, regressions
+        in adjacent modules.'
+      seniority: mid
+      talent_id_hint: t-lint-auditor
+    - label: regression_tester
+      title: Regression Tester
+      responsibilities: Runs the full regression suite + reasons about subtle behavior
+        changes (concurrency, isolation levels, race conditions) the unit tests may
+        not catch.
+      seniority: senior
+      talent_id_hint: t-regression-checker
+  - label: ownership
+    purpose: Final human gate. The domain owner adjudicates reviewer disagreement
+      and grants approval.
+    roles:
+    - label: domain_owner
+      title: Domain Owner / CODEOWNER
+      responsibilities: Owns the affected area of the codebase. Adjudicates reviewer
+        disagreements, blocks or approves the merge.
+      seniority: senior
+      talent_id_hint: t-planner
+  - label: automation
+    purpose: CI / merge automation. Enforces gates the humans shouldn't have to think
+      about.
+    roles:
+    - label: merge_bot
+      title: Merge Bot
+      responsibilities: Runs tests, enforces required approvals, blocks merges on
+        failing checks, rebases or squashes per repo policy.
+      seniority: junior
+      talent_id_hint: t-test-runner
+  communication_patterns:
+  - name: standard_review
+    description: Author broadcasts the PR; both reviewers attack in parallel; domain
+      owner adjudicates; merge bot gates.
+    edges:
+    - src: pull_request_author
+      dst: first_reviewer
+      pattern: broadcast
+    - src: pull_request_author
+      dst: second_reviewer
+      pattern: broadcast
+    - src: first_reviewer
+      dst: domain_owner
+      pattern: handoff
+    - src: second_reviewer
+      dst: domain_owner
+      pattern: handoff
+    - src: domain_owner
+      dst: merge_bot
+      pattern: handoff
+    - src: merge_bot
+      dst: pull_request_author
+      pattern: feedback
+  - name: risky_review
+    description: Reviewers actively debate; domain owner gives the final ruling; merge
+      bot only runs after explicit human approval.
+    edges:
+    - src: pull_request_author
+      dst: first_reviewer
+      pattern: broadcast
+    - src: pull_request_author
+      dst: second_reviewer
+      pattern: broadcast
+    - src: first_reviewer
+      dst: second_reviewer
+      pattern: debate
+    - src: second_reviewer
+      dst: first_reviewer
+      pattern: debate
+    - src: first_reviewer
+      dst: domain_owner
+      pattern: handoff
+    - src: second_reviewer
+      dst: domain_owner
+      pattern: handoff
+    - src: domain_owner
+      dst: merge_bot
+      pattern: handoff
+  - name: dependency_bump
+    description: Mechanical dependency bump. Bot proposes, single reviewer scans,
+      merge bot fast-paths.
+    edges:
+    - src: pull_request_author
+      dst: first_reviewer
+      pattern: broadcast
+    - src: first_reviewer
+      dst: merge_bot
+      pattern: handoff
+  - name: risky_review_with_regression
+    description: Author broadcasts to structural reviewer + regression tester; they
+      debate (does this break invariants we don't have tests for); domain owner adjudicates;
+      merge bot only runs after explicit human approval.
+    edges:
+    - src: pull_request_author
+      dst: first_reviewer
+      pattern: broadcast
+    - src: pull_request_author
+      dst: regression_tester
+      pattern: broadcast
+    - src: first_reviewer
+      dst: regression_tester
+      pattern: debate
+    - src: regression_tester
+      dst: first_reviewer
+      pattern: debate
+    - src: first_reviewer
+      dst: domain_owner
+      pattern: handoff
+    - src: regression_tester
+      dst: domain_owner
+      pattern: handoff
+    - src: domain_owner
+      dst: merge_bot
+      pattern: handoff
+  extraction_hints:
+  - task_type: small_pr_review
+    role_labels:
+    - pull_request_author
+    - first_reviewer
+    - second_reviewer
+    - domain_owner
+    - merge_bot
+    pattern_names:
+    - standard_review
+  - task_type: risky_change_review
+    role_labels:
+    - pull_request_author
+    - first_reviewer
+    - regression_tester
+    - domain_owner
+    - merge_bot
+    pattern_names:
+    - risky_review_with_regression
+  - task_type: dependency-bump_review
+    role_labels:
+    - pull_request_author
+    - first_reviewer
+    - merge_bot
+    pattern_names:
+    - dependency_bump
+  version: 2
+- name: anthropic_product_eng
+  industry: ai-research
+  why_interesting: 'Safety-gated product engineering: research / infra / product all
+    ship together, but the safety function has an explicit gate on capability releases.
+    Extraction shape captures the model-eval + rollout-review + ML-incident-response
+    patterns the broader AI-product industry has adopted (Anthropic / OpenAI / DeepMind
+    variants).'
+  units:
+  - label: research
+    purpose: Pre-training / post-training / evals. Sources the model artifacts everything
+      downstream depends on.
+    roles:
+    - label: researcher
+      title: Research Scientist
+      responsibilities: Designs training experiments + capability evals. Proposes
+        which capabilities are ready to ship, surfaces failure modes.
+      seniority: senior
+      talent_id_hint: t-fundamentals-analyst
+  - label: product
+    purpose: Product engineering for Claude.ai / API / Claude Code. Owns the user-facing
+      surface.
+    roles:
+    - label: product_eng
+      title: Product Engineer
+      responsibilities: Codes the product features that expose new model capabilities.
+        Owns rollout flags, telemetry, user-facing copy.
+      seniority: senior
+      talent_id_hint: t-refactor-proposer
+    - label: pm
+      title: Product Manager
+      responsibilities: Owns the rollout plan + the success criteria. Coordinates
+        research, infra, safety into a single ship decision.
+      seniority: senior
+      talent_id_hint: t-narrative-tracker
+  - label: infra
+    purpose: Serving + training infrastructure. Owns capacity, latency, and the ML-systems
+      surface area.
+    roles:
+    - label: infra_eng
+      title: Infrastructure Engineer
+      responsibilities: Owns model serving, batch inference, eval pipelines. Drives
+        ML-systems incident response.
+      seniority: senior
+      talent_id_hint: t-data-fetcher
+  - label: safety
+    purpose: Trust & Safety + alignment review. Holds the explicit gate on capability
+      releases (RSP-style).
+    roles:
+    - label: safety
+      title: Safety Reviewer
+      responsibilities: Reviews evals + product surfaces for misuse, policy, and alignment
+        concerns. Has veto on capability rollouts.
+      seniority: senior
+      talent_id_hint: t-risk-modeler
+  communication_patterns:
+  - name: capability_rollout_gate
+    description: Researcher hands a new capability to product + infra in parallel;
+      safety reviews in parallel; PM synthesizes the ship/no-ship decision.
+    edges:
+    - src: researcher
+      dst: product_eng
+      pattern: broadcast
+    - src: researcher
+      dst: infra_eng
+      pattern: broadcast
+    - src: researcher
+      dst: safety
+      pattern: broadcast
+    - src: product_eng
+      dst: pm
+      pattern: handoff
+    - src: infra_eng
+      dst: pm
+      pattern: handoff
+    - src: safety
+      dst: pm
+      pattern: handoff
+  - name: eval_design_review
+    description: Researcher drafts an eval; safety + product debate what should be
+      measured; researcher integrates and ships the eval.
+    edges:
+    - src: researcher
+      dst: safety
+      pattern: broadcast
+    - src: researcher
+      dst: product_eng
+      pattern: broadcast
+    - src: safety
+      dst: product_eng
+      pattern: debate
+    - src: product_eng
+      dst: safety
+      pattern: debate
+    - src: safety
+      dst: researcher
+      pattern: feedback
+    - src: product_eng
+      dst: researcher
+      pattern: feedback
+  - name: ml_incident_response
+    description: Infra detects an ML-system regression; researcher diagnoses model
+      side; product mitigates user impact; safety reviews any abuse implications.
+    edges:
+    - src: infra_eng
+      dst: researcher
+      pattern: handoff
+    - src: infra_eng
+      dst: product_eng
+      pattern: broadcast
+    - src: researcher
+      dst: safety
+      pattern: handoff
+    - src: product_eng
+      dst: pm
+      pattern: handoff
+    - src: safety
+      dst: pm
+      pattern: handoff
+  extraction_hints:
+  - task_type: feature_rollout_review
+    role_labels:
+    - researcher
+    - product_eng
+    - infra_eng
+    - safety
+    - pm
+    pattern_names:
+    - capability_rollout_gate
+  - task_type: model_eval_design
+    role_labels:
+    - researcher
+    - safety
+    - product_eng
+    pattern_names:
+    - eval_design_review
+  - task_type: incident_response_for_ml_system
+    role_labels:
+    - infra_eng
+    - researcher
+    - product_eng
+    - safety
+    - pm
+    pattern_names:
+    - ml_incident_response
+  version: 1
+- name: oss_maintainer
+  industry: oss
+  why_interesting: 'The 1-3-person open-source project: one maintainer wears every
+    hat (triage, review, release), assisted by drive-by contributors and a couple
+    of trusted helpers. The smallest structurally-coherent extraction unit — useful
+    as a baseline + as the leaf of a larger merge tree.'
+  units:
+  - label: core
+    purpose: The 1-3 people with commit rights. Owns the project's direction, release
+      cadence, and review backlog.
+    roles:
+    - label: maintainer
+      title: Maintainer
+      responsibilities: Final decision authority on merges, releases, and roadmap.
+        Reviews every non-trivial PR.
+      seniority: senior
+      talent_id_hint: t-planner
+    - label: release_coordinator
+      title: Release Coordinator
+      responsibilities: Cuts releases. Manages changelog, version bumps, publishes
+        artifacts, runs the smoke tests gating the release.
+      seniority: mid
+      talent_id_hint: t-test-runner
+  - label: helpers
+    purpose: Trusted regulars without commit rights. Help triage issues and improve
+      docs.
+    roles:
+    - label: issue_triager
+      title: Issue Triager
+      responsibilities: Reads new issues, asks for reproductions, labels by area +
+        severity, closes duplicates.
+      seniority: mid
+      talent_id_hint: t-diff-summarizer
+    - label: docs_writer
+      title: Docs Writer
+      responsibilities: Owns README, API reference, migration guides. Reviews docs
+        portions of incoming PRs.
+      seniority: junior
+      talent_id_hint: t-code-reader
+  - label: community
+    purpose: Drive-by contributors. Submit PRs and issues but have no ongoing responsibility.
+    roles:
+    - label: contributor
+      title: External Contributor
+      responsibilities: Submits issues or PRs. May be a first-time contributor or
+        a returning user.
+      seniority: junior
+      talent_id_hint: t-refactor-proposer
+  communication_patterns:
+  - name: issue_triage_flow
+    description: Contributor opens an issue; triager reads + asks for repro + labels;
+      maintainer adjudicates priority.
+    edges:
+    - src: contributor
+      dst: issue_triager
+      pattern: handoff
+    - src: issue_triager
+      dst: maintainer
+      pattern: handoff
+    - src: maintainer
+      dst: contributor
+      pattern: feedback
+  - name: external_pr_review
+    description: Contributor opens a PR; docs writer reviews docs delta; maintainer
+      reviews code; release coordinator queues for the next release.
+    edges:
+    - src: contributor
+      dst: docs_writer
+      pattern: broadcast
+    - src: contributor
+      dst: maintainer
+      pattern: broadcast
+    - src: docs_writer
+      dst: maintainer
+      pattern: handoff
+    - src: maintainer
+      dst: release_coordinator
+      pattern: handoff
+  - name: release_cut
+    description: Maintainer decides the release scope; release coordinator assembles
+      changelog + runs smoke tests; docs writer updates the migration guide.
+    edges:
+    - src: maintainer
+      dst: release_coordinator
+      pattern: handoff
+    - src: release_coordinator
+      dst: docs_writer
+      pattern: handoff
+    - src: docs_writer
+      dst: maintainer
+      pattern: feedback
+  - name: deep_triage
+    description: Issue broadcasts to triager + docs_writer + release_coordinator (parallel
+      context gathering); triager and docs_writer debate scope (is this a bug, doc
+      gap, or both); maintainer adjudicates priority + owner; closes loop to contributor.
+    edges:
+    - src: contributor
+      dst: issue_triager
+      pattern: broadcast
+    - src: contributor
+      dst: docs_writer
+      pattern: broadcast
+    - src: contributor
+      dst: release_coordinator
+      pattern: broadcast
+    - src: issue_triager
+      dst: docs_writer
+      pattern: debate
+    - src: docs_writer
+      dst: issue_triager
+      pattern: debate
+    - src: issue_triager
+      dst: maintainer
+      pattern: handoff
+    - src: docs_writer
+      dst: maintainer
+      pattern: handoff
+    - src: release_coordinator
+      dst: maintainer
+      pattern: handoff
+    - src: maintainer
+      dst: contributor
+      pattern: feedback
+  extraction_hints:
+  - task_type: triage_new_issue
+    role_labels:
+    - contributor
+    - issue_triager
+    - docs_writer
+    - release_coordinator
+    - maintainer
+    pattern_names:
+    - deep_triage
+  - task_type: merge_external_PR
+    role_labels:
+    - docs_writer
+    - maintainer
+    - release_coordinator
+    pattern_names:
+    - external_pr_review
+  - task_type: cut_a_release
+    role_labels:
+    - maintainer
+    - release_coordinator
+    - docs_writer
+    pattern_names:
+    - release_cut
+  version: 3

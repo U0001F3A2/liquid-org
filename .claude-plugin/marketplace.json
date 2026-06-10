@@ -1,0 +1,24 @@
+{
+  "name": "liquid-org",
+  "owner": {
+    "name": "U0001F3A2",
+    "url": "https://github.com/U0001F3A2"
+  },
+  "metadata": {
+    "description": "Marketplace hosting the liquid-org plugin: the compose-org skill (Claude embodies an evolved agent org) backed by the liquid-org CLI."
+  },
+  "plugins": [
+    {
+      "name": "liquid-org",
+      "description": "Run a task as an evolved multi-agent ORG. The compose-org skill makes the running Claude embody a proven team — one subagent per specialist talent — then grades and records the result so good teams get reused on similar future tasks. Backed by the liquid-org CLI (plan / compose / record).",
+      "version": "0.8.1-alpha.0",
+      "author": {
+        "name": "U0001F3A2",
+        "url": "https://github.com/U0001F3A2"
+      },
+      "source": "./",
+      "category": "productivity",
+      "homepage": "https://github.com/U0001F3A2/liquid-org"
+    }
+  ]
+}
