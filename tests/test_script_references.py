@@ -31,7 +31,9 @@ _SCRIPT_REF = re.compile(r"scripts/[A-Za-z0-9_/]+\.py")
 def test_referenced_script_paths_exist():
     missing: dict[str, list[str]] = {}
     for src in (_TRUE_REPO_ROOT / "scripts").rglob("*.py"):
-        for ref in sorted(set(_SCRIPT_REF.findall(src.read_text()))):
+        for ref in sorted(
+            set(_SCRIPT_REF.findall(src.read_text(encoding="utf-8")))
+        ):
             if not (_TRUE_REPO_ROOT / ref).is_file():
                 missing.setdefault(ref, []).append(
                     str(src.relative_to(_TRUE_REPO_ROOT))

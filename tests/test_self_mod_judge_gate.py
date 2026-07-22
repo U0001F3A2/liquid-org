@@ -40,7 +40,13 @@ class FakeJudgeClient:
         return self.response
 
 
-def _stub_self_mod_pipeline(monkeypatch, *, diff: str, tests_passed: bool):
+def _stub_self_mod_pipeline(
+    monkeypatch,
+    *,
+    diff: str,
+    tests_passed: bool,
+    stub_ruff: bool = True,
+):
     """Stub out everything except the judge-gate decision. After this
     helper runs, calling `run_self_mod_attempt` will:
       - skip predicate check (always False)
@@ -61,6 +67,16 @@ def _stub_self_mod_pipeline(monkeypatch, *, diff: str, tests_passed: bool):
     monkeypatch.setattr(
         sm, "_make_worktree", lambda *a, **kw: (Path("/tmp/fake-wt"), "self-mod/test")
     )
+    if stub_ruff:
+        # Keep ordinary gate tests isolated from the post-apply Ruff
+        # subprocess. The dedicated GOODHART-1 regression opts out.
+        monkeypatch.setattr(
+            sm.subprocess,
+            "run",
+            lambda *a, **kw: sm.subprocess.CompletedProcess(
+                args=(), returncode=0, stdout="", stderr=""
+            ),
+        )
     monkeypatch.setattr(
         sm, "_commit_in_worktree", lambda *a, **kw: (True, "commit ok")
     )
@@ -405,7 +421,8 @@ def test_grader_result_ruff_ok_decoupled_from_tests_passed(
     pkg.mkdir()
     (pkg / "__init__.py").write_text("")
     (pkg / "foo.py").write_text(
-        "import json  # F401 — unused\n\ndef noop() -> None:\n    pass\n"
+        "import json  # F401 — unused\n\ndef noop() -> None:\n    pass\n",
+        encoding="utf-8",
     )
     (repo / "pyproject.toml").write_text("[tool.ruff]\n")
     tests = repo / "tests"
@@ -413,7 +430,9 @@ def test_grader_result_ruff_ok_decoupled_from_tests_passed(
     (tests / "test_smoke.py").write_text("def test_t(): assert True\n")
 
     diff = "--- a/foo.py\n+++ b/foo.py\n@@ -1 +1 @@\n-old\n+new\n"
-    _stub_self_mod_pipeline(monkeypatch, diff=diff, tests_passed=True)
+    _stub_self_mod_pipeline(
+        monkeypatch, diff=diff, tests_passed=True, stub_ruff=False
+    )
     # Override worktree path so the real ruff invocation lands on our
     # deliberately-violating tree (the _stub_self_mod_pipeline default
     # returns /tmp/fake-wt, which wouldn't even exist).

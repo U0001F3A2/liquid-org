@@ -123,7 +123,7 @@ def test_bootstrap_clones_at_pinned_sha_and_verifies_bug(tmp_path: Path):
 
     spec = RepoSpec(
         key="padlib",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),
@@ -150,7 +150,7 @@ def test_bootstrap_caches_clone(tmp_path: Path):
     cache = tmp_path / "cache"
     spec = RepoSpec(
         key="padlib",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),
@@ -172,7 +172,7 @@ def test_force_reclone_wipes_cache(tmp_path: Path):
     cache = tmp_path / "cache"
     spec = RepoSpec(
         key="padlib",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),
@@ -196,7 +196,7 @@ def test_bootstrap_raises_when_bug_does_not_repro(tmp_path: Path):
 
     spec = RepoSpec(
         key="padlib-noop",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),
@@ -213,7 +213,7 @@ def test_bootstrap_raises_on_unknown_sha(tmp_path: Path):
 
     spec = RepoSpec(
         key="padlib-bad-sha",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=fake_sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),
@@ -231,7 +231,7 @@ def test_bootstrap_raises_on_unreachable_clone_url(tmp_path: Path):
     # exist), not the SHA format.
     spec = RepoSpec(
         key="nope",
-        clone_url=f"file://{tmp_path / 'definitely-not-a-repo'}",
+        clone_url=(tmp_path / "definitely-not-a-repo").as_uri(),
         commit_sha="a" * 40,
         bug_repro_tests=("tests/test_x.py::test_y",),
         allowlist=("x.py",),
@@ -249,7 +249,7 @@ def test_repo_checkout_carries_spec_roundtrip(tmp_path: Path):
     sha = _make_remote_with_bug(remote)
     spec = RepoSpec(
         key="padlib",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),
@@ -269,7 +269,7 @@ def test_short_sha_used_in_cache_dirname(tmp_path: Path):
     sha = _make_remote_with_bug(remote)
     spec = RepoSpec(
         key="padlib",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),
@@ -523,7 +523,7 @@ def test_install_deps_refused_by_default(tmp_path: Path):
     sha = _make_remote_with_bug(remote)
     spec = RepoSpec(
         key="padlib",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),
@@ -542,7 +542,7 @@ def test_empty_dependencies_does_not_trigger_install_gate(tmp_path: Path):
     sha = _make_remote_with_bug(remote)
     spec = RepoSpec(
         key="padlib",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),
@@ -562,7 +562,7 @@ def test_cache_hit_reverifies_head_matches_sha(tmp_path: Path):
     cache = tmp_path / "cache"
     spec = RepoSpec(
         key="padlib",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),
@@ -587,7 +587,7 @@ def test_collection_error_not_counted_as_bug_repro(tmp_path: Path):
     sha = _make_remote_with_bug(remote)
     spec = RepoSpec(
         key="padlib",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         # The fixture has no such test — pytest returns exit 5.
         bug_repro_tests=("tests/test_pad.py::test_nonexistent",),

@@ -37,7 +37,6 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from textwrap import dedent
 
 from liquid_org.dogfood import (
     DogfoodResult,
@@ -245,21 +244,19 @@ def test_full_pass_fine_grained_is_one(tmp_path: Path):
     _bootstrap_partial_pass_repo(repo)
 
     # Fix BOTH functions → 2/2 tests pass.
-    proposer_diff = dedent(
-        """\
-        ```diff
-        --- a/ops.py
-        +++ b/ops.py
-        @@ -1,5 +1,5 @@
-         def inc(x):
-        -    return x  # BUG: should be x + 1
-        +    return x + 1
-
-         def dec(x):
-        -    return x  # BUG: should be x - 1
-        +    return x - 1
-        ```
-        """
+    proposer_diff = (
+        "```diff\n"
+        "--- a/ops.py\n"
+        "+++ b/ops.py\n"
+        "@@ -1,5 +1,5 @@\n"
+        " def inc(x):\n"
+        "-    return x  # BUG: should be x + 1\n"
+        "+    return x + 1\n"
+        " \n"
+        " def dec(x):\n"
+        "-    return x  # BUG: should be x - 1\n"
+        "+    return x - 1\n"
+        "```\n"
     )
     factory, _ = _canned_factory({"refactor-proposer": proposer_diff})
     engine = _seeded_engine()

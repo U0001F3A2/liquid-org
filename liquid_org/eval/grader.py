@@ -26,8 +26,8 @@ v0.7 (grader-continuous, unmerged): in addition to the binary `ruff_ok` /
 both tools so the recorder can derive *continuous* per-trial signals
 alongside the v0.1-frozen binary composite. The binary fields and the
 v0.1 composite formula are unchanged — the continuous fields are
-additive. See `pre_registration_v0_7.md` for the motivation (signal
-swing within noise band on 4-bucket discrete composite).
+additive. This preserves signal within the noise band of a four-bucket
+discrete composite.
 
 v0.8 (grader-axes, both arms shipped together):
 
@@ -203,9 +203,11 @@ def _run(cmd: list[str], cwd: Path) -> tuple[int, str]:
         cwd=cwd,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
-    return proc.returncode, (proc.stdout + proc.stderr)
+    return proc.returncode, ((proc.stdout or "") + (proc.stderr or ""))
 
 
 def _parse_pytest_counts(output: str) -> dict[str, int]:
@@ -259,6 +261,8 @@ def _ruff_violation_count(repo_path: Path) -> int | None:
             cwd=repo_path,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
     except FileNotFoundError:
@@ -632,9 +636,10 @@ def _run_one_pytest(repo: Path, nodeid: str, *, timeout: int = 120) -> _PyTestRe
     result = subprocess.run(
         _safe_pytest_args(nodeid),
         cwd=repo, capture_output=True, text=True, timeout=timeout,
+        encoding="utf-8", errors="replace",
         env=safe_subprocess_env(),
     )
-    output = (result.stdout + result.stderr)[-1500:]
+    output = ((result.stdout or "") + (result.stderr or ""))[-1500:]
     return _PyTestResult(
         nodeid=nodeid,
         # exit 0 = passed; anything else (1, 4, 5, ...) is "not passed".
@@ -653,9 +658,10 @@ def _run_pytest_suite(repo: Path, *, timeout: int = 240) -> _PyTestResult:
     result = subprocess.run(
         _safe_pytest_args(None),
         cwd=repo, capture_output=True, text=True, timeout=timeout,
+        encoding="utf-8", errors="replace",
         env=safe_subprocess_env(),
     )
-    output = (result.stdout + result.stderr)[-1500:]
+    output = ((result.stdout or "") + (result.stderr or ""))[-1500:]
     return _PyTestResult(
         nodeid="<whole-suite>",
         passed=result.returncode == 0,
@@ -688,7 +694,8 @@ def _make_grading_worktree(src: Path, dst: Path) -> None:
     """
     result = subprocess.run(
         ["git", "-C", str(src), "worktree", "add", "--detach", str(dst)],
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        check=False,
     )
     if result.returncode != 0:
         raise BugFixGraderError(
@@ -715,7 +722,8 @@ def _remove_grading_worktree(src: Path, dst: Path) -> None:
     """
     subprocess.run(
         ["git", "-C", str(src), "worktree", "remove", "--force", str(dst)],
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        check=False,
     )
     shutil.rmtree(dst, ignore_errors=True)
 
@@ -732,13 +740,17 @@ def _apply_diff(diff: str, repo: Path) -> tuple[bool, str]:
     a hunk).
     """
     patch_file = repo / ".liquid_bugfix_patch.diff"
-    patch_file.write_text(diff)
+    # A unified diff is byte-sensitive. On Windows, Path.write_text
+    # would otherwise translate LF to CRLF and make a valid model patch
+    # fail against an LF checkout.
+    patch_file.write_text(diff, encoding="utf-8", newline="\n")
     try:
         # 3-way merge: tolerates context drift by recomputing on the
         # original blob. Standard prod-grade `git apply` flag.
         primary = subprocess.run(
             ["git", "apply", "--3way", "--whitespace=fix", str(patch_file)],
             cwd=repo, capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
         )
         if primary.returncode == 0:
             return True, "applied (3way)"
@@ -751,6 +763,7 @@ def _apply_diff(diff: str, repo: Path) -> tuple[bool, str]:
                 str(patch_file),
             ],
             cwd=repo, capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
         )
         if fallback.returncode == 0:
             return True, "applied (fallback)"
@@ -1008,10 +1021,11 @@ def grade_bug_fix(
         ruff_proc = subprocess.run(
             ["ruff", "check", "."],
             cwd=work, capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
             env=safe_subprocess_env(),
         )
         ruff_ok = ruff_proc.returncode == 0
-        raw["ruff"] = ruff_proc.stdout + ruff_proc.stderr
+        raw["ruff"] = (ruff_proc.stdout or "") + (ruff_proc.stderr or "")
 
         return GraderResult(
             ruff_ok=ruff_ok,

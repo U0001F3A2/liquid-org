@@ -19,7 +19,6 @@ real `references/` is never touched.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from liquid_org.orchestration import self_mod as sm
 
@@ -67,7 +66,7 @@ def _stub_pipeline(
     monkeypatch.setattr(sm, "write_patch_artifact", lambda *a, **kw: None)
     monkeypatch.setattr(sm, "write_grader_artifact", lambda *a, **kw: None)
     monkeypatch.setattr(
-        sm, "_make_worktree", lambda *a, **kw: (Path("/tmp/fake-wt"), "self-mod/test")
+        sm, "_make_worktree", lambda *a, **kw: (kw["repo_root"], "self-mod/test")
     )
     monkeypatch.setattr(sm, "_run_pytest_in", lambda *a, **kw: (tests_passed, "1 passed"))
     monkeypatch.setattr(sm, "record_outcome_for_graph", lambda *a, **kw: {"composite": 1.23})
@@ -76,7 +75,7 @@ def _stub_pipeline(
     )
     monkeypatch.setattr(sm, "_enrich_task_with_repo_context", lambda desc, snaps: desc)
     monkeypatch.setattr(sm, "load_topology_for_graph", lambda *a, **kw: None)
-    # ruff invocation runs subprocess against /tmp/fake-wt; stub it.
+    # Ruff runs against the supplied repo root; stub it for this ledger test.
     monkeypatch.setattr(
         sm.subprocess, "run",
         lambda *a, **kw: _FakeProc(0, "", ""),

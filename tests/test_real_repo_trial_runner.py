@@ -128,7 +128,7 @@ def _make_spec(tmp_path: Path, *, bug_category: str = "off_by_one") -> RepoSpec:
     sha = _make_remote_with_bug(remote)
     return RepoSpec(
         key="padlib-trial",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),

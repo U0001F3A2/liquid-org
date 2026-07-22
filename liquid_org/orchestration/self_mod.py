@@ -230,7 +230,7 @@ def make_string_in_file_predicate(rel_path: str, needle: str) -> Callable[[Path]
         p = repo_root / rel_path
         if not p.exists():
             return False
-        return needle in p.read_text()
+        return needle in p.read_text(encoding="utf-8")
 
     return _check
 
@@ -814,7 +814,7 @@ def run_self_mod_attempt(
         )
 
     snapshots = {
-        rel: (repo_root / rel).read_text()
+        rel: (repo_root / rel).read_text(encoding="utf-8")
         for rel in task.target_files
         if (repo_root / rel).exists()
     }
@@ -932,10 +932,11 @@ def run_self_mod_attempt(
         ruff_proc = subprocess.run(
             ["ruff", "check", "."],
             cwd=worktree_path, capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
             env=safe_subprocess_env(),
         )
         ruff_ok = ruff_proc.returncode == 0
-        ruff_text = ruff_proc.stdout + ruff_proc.stderr
+        ruff_text = (ruff_proc.stdout or "") + (ruff_proc.stderr or "")
     except FileNotFoundError:
         ruff_ok = False
 

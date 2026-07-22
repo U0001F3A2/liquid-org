@@ -135,13 +135,24 @@ def apply_diff(diff: str, repo_path: Path) -> tuple[bool, str]:
     patch_file = repo_path / ".liquid_patch.diff"
 
     def _try(patch_text: str, *, recount: bool) -> subprocess.CompletedProcess:
-        patch_file.write_text(patch_text)
+        # Keep unified-diff bytes stable across host platforms. In
+        # particular, Windows default newline translation corrupts LF
+        # patches before Git sees them.
+        patch_file.write_text(
+            patch_text, encoding="utf-8", newline="\n"
+        )
         cmd = ["git", "apply", "--whitespace=fix"]
         if recount:
             cmd.append("--recount")
         cmd.append(str(patch_file))
         return subprocess.run(
-            cmd, cwd=repo_path, capture_output=True, text=True, check=False
+            cmd,
+            cwd=repo_path,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
         )
 
     try:

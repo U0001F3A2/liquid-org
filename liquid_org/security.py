@@ -58,7 +58,7 @@ _CLONE_URL_RE = re.compile(
     # shell-injectable forms. `git clone file://path` ISN'T valid
     # anyway (git requires file:///), so requiring the third slash
     # excludes a class of typos.
-    r"file:///[A-Za-z0-9_./\-~]+"
+    r"file:///(?:[A-Za-z]:/)?[A-Za-z0-9_./\-~]+"
     r")$"
 )
 
@@ -129,9 +129,8 @@ def safe_git_clone_flags() -> list[str]:
 # --------------------------------------------------------------------------
 
 # v0.9.1 (Security reviewer P1 #4): subprocess.run inherits parent env
-# by default. This box's env contains ANTHROPIC_API_KEY (the
-# orchestrator's), MCP service tokens, gcloud/Gmail/Notion creds. A
-# cloned repo's conftest.py / pytest plugin / setup.py can read
+# by default. The parent process may contain model credentials and other
+# integration tokens. A cloned repo's conftest.py / pytest plugin / setup.py can read
 # os.environ and exfil via the patch artifact or stderr. The fix is
 # to pass `env=` explicitly to every subprocess.run, with only the
 # variables the subprocess legitimately needs.
@@ -141,6 +140,12 @@ def safe_git_clone_flags() -> list[str]:
 # pass-through-everything.
 _SUBPROCESS_ENV_ALLOWLIST = frozenset({
     "PATH",            # subprocess can't even find python without this
+    # Windows process creation needs these non-secret launcher variables
+    # even when PATH is present (notably for shell=True subprocesses).
+    "ComSpec",
+    "SystemRoot",
+    "WINDIR",
+    "PATHEXT",
     "LANG",            # locale (UTF-8 handling)
     "LC_ALL",          # locale
     "LC_CTYPE",        # locale
@@ -178,6 +183,9 @@ def safe_subprocess_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     # PATH default if the operator's env didn't have one (shouldn't
     # happen but defensive)
     env.setdefault("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    # Sandboxed Python tools can emit source snippets in their output.
+    # Keep those subprocess streams decodable on legacy Windows locales.
+    env.setdefault("PYTHONIOENCODING", "utf-8")
     # Throwaway HOME so subprocesses can't read ~/.aws etc.
     env["HOME"] = tempfile.mkdtemp(prefix="liquid-sandbox-home-")
     # v0.9.1 (Security reviewer P1 #3): disable plugin auto-load so

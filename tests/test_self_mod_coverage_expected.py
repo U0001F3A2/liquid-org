@@ -271,6 +271,16 @@ def _stub_self_mod_pipeline(
         sm, "_make_worktree",
         lambda *a, **kw: (Path("/tmp/fake-wt"), "self-mod/test"),
     )
+    # Keep this unit helper at the orchestration boundary: self-mod now
+    # invokes Ruff after applying a diff, so don't let a later-added
+    # subprocess call escape into the deliberately fake worktree.
+    monkeypatch.setattr(
+        sm.subprocess,
+        "run",
+        lambda *a, **kw: sm.subprocess.CompletedProcess(
+            args=(), returncode=0, stdout="", stderr=""
+        ),
+    )
     monkeypatch.setattr(
         sm, "_commit_in_worktree", lambda *a, **kw: (True, "commit ok")
     )

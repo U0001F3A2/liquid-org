@@ -40,6 +40,7 @@ from liquid_org.security import (
     # file:// for test fixtures (absolute path)
     "file:///tmp/some-fixture/repo",
     "file:///Users/operator/Desktop/projects/liquid-org/test-fixtures/x",
+    "file:///C:/fixtures/liquid-org/repo",
 ])
 def test_validate_clone_url_accepts_allowlisted_forms(url):
     """Pass cases: valid GitHub HTTPS or absolute file:// URLs."""
@@ -162,6 +163,27 @@ def test_safe_subprocess_env_preserves_path():
     find python/git/ruff. The allowlist explicitly keeps PATH."""
     env = safe_subprocess_env()
     assert "PATH" in env
+
+
+def test_safe_subprocess_env_defaults_python_io_to_utf8(monkeypatch):
+    """Subprocess output stays decodable on non-UTF-8 Windows locales."""
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+    env = safe_subprocess_env()
+    assert env["PYTHONIOENCODING"] == "utf-8"
+
+
+def test_safe_subprocess_env_preserves_windows_launcher_variables(monkeypatch):
+    """Windows needs its non-secret process-launcher variables even when
+    PATH is present, especially for subprocesses that use a shell."""
+    monkeypatch.setenv("ComSpec", r"C:\Windows\System32\cmd.exe")
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    monkeypatch.setenv("WINDIR", r"C:\Windows")
+    monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+    env = safe_subprocess_env()
+    assert env["ComSpec"] == r"C:\Windows\System32\cmd.exe"
+    assert env["SystemRoot"] == r"C:\Windows"
+    assert env["WINDIR"] == r"C:\Windows"
+    assert env["PATHEXT"] == ".COM;.EXE;.BAT;.CMD"
 
 
 def test_safe_subprocess_env_accepts_extra_overrides():

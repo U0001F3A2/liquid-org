@@ -23,15 +23,18 @@ def test_wal_journal_mode_active_on_file_db():
     with tempfile.TemporaryDirectory() as tmp:
         url = f"sqlite:///{Path(tmp) / 'wal-test.db'}"
         engine = make_engine(url)
-        create_all(engine)
-        with engine.connect() as conn:
-            mode = conn.exec_driver_sql("PRAGMA journal_mode").scalar()
-        assert mode.lower() == "wal", (
-            f"expected journal_mode=WAL for file-backed SQLite; "
-            f"got {mode!r}. Without WAL, concurrent dogfood + "
-            f"self_evolve writers collide on `database is locked` "
-            f"and the 5%% drift gate trips on partial commits."
-        )
+        try:
+            create_all(engine)
+            with engine.connect() as conn:
+                mode = conn.exec_driver_sql("PRAGMA journal_mode").scalar()
+            assert mode.lower() == "wal", (
+                f"expected journal_mode=WAL for file-backed SQLite; "
+                f"got {mode!r}. Without WAL, concurrent dogfood + "
+                f"self_evolve writers collide on `database is locked` "
+                f"and the 5%% drift gate trips on partial commits."
+            )
+        finally:
+            engine.dispose()
 
 
 def test_foreign_keys_enabled():
@@ -60,7 +63,10 @@ def test_synchronous_mode_normal():
     with tempfile.TemporaryDirectory() as tmp:
         url = f"sqlite:///{Path(tmp) / 'sync-test.db'}"
         engine = make_engine(url)
-        with engine.connect() as conn:
-            sync = conn.exec_driver_sql("PRAGMA synchronous").scalar()
-        # NORMAL = 1
-        assert sync == 1
+        try:
+            with engine.connect() as conn:
+                sync = conn.exec_driver_sql("PRAGMA synchronous").scalar()
+            # NORMAL = 1
+            assert sync == 1
+        finally:
+            engine.dispose()

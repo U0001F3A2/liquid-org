@@ -20,7 +20,9 @@ Cache layout:
 
 from __future__ import annotations
 
+import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -38,6 +40,29 @@ class BootstrapError(RuntimeError):
     clone/install/run. The loop should classify this as `"infra"` (NOT
     a model failure) so the circuit breaker counts it correctly.
     """
+
+
+def _remove_tree(path: Path) -> None:
+    """Remove a cache tree, clearing Git's Windows read-only pack bits.
+
+    Git marks packed object files read-only on Windows. A plain recursive
+    delete then leaves a failed clone or force-reclone cache behind,
+    turning a recoverable refresh into a permanent cache miss.
+    """
+
+    def _clear_readonly_and_retry(operation, target, error) -> None:
+        if os.name != "nt" or not isinstance(error, PermissionError):
+            raise error
+        mode = os.stat(target).st_mode
+        if mode & stat.S_IWRITE:
+            # Do not turn a genuine ACL or open-handle failure into an
+            # apparent success. Only Git's explicit read-only bit is ours
+            # to clear.
+            raise error
+        os.chmod(target, mode | stat.S_IWRITE)
+        operation(target)
+
+    shutil.rmtree(path, onexc=_clear_readonly_and_retry)
 
 
 def _run(
@@ -59,9 +84,10 @@ def _run(
     """
     result = subprocess.run(
         cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout,
+        encoding="utf-8", errors="replace",
         env=env,
     )
-    return result.returncode, result.stdout + result.stderr
+    return result.returncode, (result.stdout or "") + (result.stderr or "")
 
 
 def _clone_at_sha(
@@ -97,7 +123,7 @@ def _clone_at_sha(
         # Don't leave a half-cloned dir on disk for the cache to think
         # is a valid hit.
         if dest.exists():
-            shutil.rmtree(dest, ignore_errors=True)
+            _remove_tree(dest)
         raise BootstrapError(
             f"git clone {clone_url} failed (exit {code}):\n{log[-800:]}"
         )
@@ -108,7 +134,7 @@ def _clone_at_sha(
     log += checkout_log
     if code != 0:
         if dest.exists():
-            shutil.rmtree(dest, ignore_errors=True)
+            _remove_tree(dest)
         raise BootstrapError(
             f"git checkout {sha} failed in {dest} (exit {code}):\n"
             f"{checkout_log[-800:]}"
@@ -276,7 +302,7 @@ def bootstrap_repo(
     log = ""
     cache_hit = repo_dir.exists() and not force_reclone
     if force_reclone and repo_dir.exists():
-        shutil.rmtree(repo_dir)
+        _remove_tree(repo_dir)
 
     if not cache_hit:
         log += _clone_at_sha(spec.clone_url, spec.commit_sha, repo_dir)

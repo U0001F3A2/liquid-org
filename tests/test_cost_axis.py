@@ -329,7 +329,11 @@ def test_report_prints_cost_section(monkeypatch, capsys):
     monkeypatch.setattr(module, "cell_summary", lambda _r: fake_summary)
     monkeypatch.setattr(module, "trial_records_to_table", lambda _r: "")
 
-    monkeypatch.setattr(sys, "argv", ["run_multi_trial", "1"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["run_multi_trial", "1", "--warmup-corpus-id", "warm-test"],
+    )
 
     module.main()
     out = capsys.readouterr().out

@@ -21,7 +21,7 @@ def _run_cli(*args: str, expect_exit: int | None = None) -> subprocess.Completed
     return-code assertion; pass an int to require a specific exit."""
     proc = subprocess.run(
         [sys.executable, str(SCRIPT), *args],
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, text=True, encoding="utf-8", timeout=60,
     )
     if expect_exit is not None:
         assert proc.returncode == expect_exit, (

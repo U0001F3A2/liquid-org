@@ -66,6 +66,20 @@ from liquid_org.store.db import (  # noqa: E402
 from liquid_org.talents.seeds import seed_talents_into  # noqa: E402
 
 
+def _configure_utf8_console() -> None:
+    """Keep Unicode CLI help usable on legacy Windows code pages."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8")
+        except (OSError, ValueError):
+            # Some embedding hosts expose non-reconfigurable text streams.
+            # Their encoding is outside this CLI's control.
+            continue
+
+
 def _select_specs(
     registry: tuple[RepoSpec, ...], only: str | None
 ) -> list[RepoSpec]:
@@ -180,6 +194,7 @@ def _print_summary(
 
 
 def main() -> None:
+    _configure_utf8_console()
     parser = argparse.ArgumentParser(
         description=(
             "Run real-repo bug-fix trials against REGISTRY. "

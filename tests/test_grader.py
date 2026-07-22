@@ -8,6 +8,7 @@ Known-bad refactor: function body deleted, AST node_count_delta spikes,
 from __future__ import annotations
 
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from textwrap import dedent
 
@@ -237,7 +238,8 @@ def test_grader_partial_pytest_failure_populates_counts(tmp_path: Path):
             def test_mul():
                 assert add(2, 3) == 6  # fails — gives us a 2/3 signal
             """
-        )
+        ),
+        encoding="utf-8",
     )
     result = grade_refactor(tmp_path)
     assert result.pytest_ok is False
@@ -465,7 +467,7 @@ def _bootstrap(tmp_path: Path) -> RepoCheckout:
     sha = _make_remote_with_bug(remote)
     spec = RepoSpec(
         key="padlib",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),
@@ -601,7 +603,7 @@ def test_empty_regression_subset_falls_back_to_whole_suite(tmp_path: Path):
     sha = _make_remote_with_bug(remote)
     spec = RepoSpec(
         key="padlib-no-subset",
-        clone_url=f"file://{remote}",
+        clone_url=remote.as_uri(),
         commit_sha=sha,
         bug_repro_tests=("tests/test_pad.py::test_pad_basic",),
         allowlist=("padlib/pad.py",),
@@ -649,10 +651,9 @@ def test_grader_raises_when_checkout_disappears(tmp_path: Path):
     manual cleanup), the grader raises BugFixGraderError so the loop
     classifies it as infra, not a model failure."""
     checkout = _bootstrap(tmp_path)
-    import shutil
-    shutil.rmtree(checkout.path)
+    missing_checkout = replace(checkout, path=tmp_path / "missing")
     with pytest.raises(BugFixGraderError, match="does not exist"):
-        grade_bug_fix(checkout, _REAL_FIX_DIFF)
+        grade_bug_fix(missing_checkout, _REAL_FIX_DIFF)
 
 
 # ---------------------------------------------------------------------------

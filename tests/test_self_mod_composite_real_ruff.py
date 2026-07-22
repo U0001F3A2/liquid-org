@@ -216,7 +216,8 @@ def test_ruff_runs_in_worktree_with_violation(tmp_path, monkeypatch):
         '"""A small module that ruff REJECTS now."""\n\n'
         "import json  # unused — ruff F401\n\n"
         "def add(a: int, b: int) -> int:\n"
-        "    return a + b\n"
+        "    return a + b\n",
+        encoding="utf-8",
     )
     bare_diff = (
         "--- a/liquid_org/ok_module.py\n"
