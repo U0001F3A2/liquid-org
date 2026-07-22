@@ -339,6 +339,35 @@ def test_multi_trial_requires_a_frozen_historical_corpus(tmp_path: Path):
         )
 
 
+def test_multi_trial_rejects_ungraded_graphs_as_retrieval_corpus(tmp_path: Path):
+    from liquid_org.dogfood import DogfoodTask, run_multi_trial
+    import pytest
+
+    engine = _seeded_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            org_graphs.insert().values(
+                id="g-ungraded",
+                task_signature_v2={
+                    "embedding": "warm-up",
+                    "tool_requirements": [],
+                    "decision_depth": "one-shot",
+                    "output_modality": "code-patch",
+                },
+                runtime_config={"runtime": "langgraph", "topology": "linear"},
+            )
+        )
+
+    task = DogfoodTask("ungraded", "x", lambda path: path.mkdir())
+    with pytest.raises(ValueError, match="historical candidate corpus"):
+        run_multi_trial(
+            [task],
+            engine=engine,
+            repos_dir=tmp_path / "trials",
+            trials_per_cell=1,
+        )
+
+
 def test_multi_trial_refuses_to_overwrite_existing_repo(tmp_path: Path):
     """Guardrail: never silently delete user state."""
     from liquid_org.dogfood import DogfoodTask, run_multi_trial

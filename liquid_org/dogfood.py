@@ -286,10 +286,9 @@ def run_multi_trial(
 ) -> list[TrialRecord]:
     """Run every randomized, paired (task × {ON, OFF} × trial) cell.
 
-    Each trial gets a fresh tmp repo via `task.bootstrap()`. Trial results
-    accumulate in the shared engine — later trials with retrieval ON can
-    reuse graphs from earlier ones; OFF trials still record outcomes but
-    skip the matcher.
+    Each trial gets a fresh tmp repo via `task.bootstrap()`. The retrieval
+    corpus is frozen to graded warm-up graphs that existed before this run;
+    neither ON nor OFF trial graphs can affect a later cell.
 
     Returns a flat list of `TrialRecord`s (rows). Use any pandas/SQL flow
     to aggregate; the harness itself produces no statistics.
@@ -315,7 +314,12 @@ def run_multi_trial(
     # randomized execution order changes the treatment's candidate corpus.
     with engine.connect() as conn:
         frozen_candidate_ids = {
-            row.id for row in conn.execute(sa.select(org_graphs.c.id)).all()
+            row.id
+            for row in conn.execute(
+                sa.select(org_graphs.c.id).where(
+                    org_graphs.c.outcome_metrics_normalized.is_not(None)
+                )
+            ).all()
         }
     if require_historical_candidates and not frozen_candidate_ids:
         raise ValueError(
@@ -349,6 +353,7 @@ def run_multi_trial(
                 "mode": cell.mode,
                 "trial_index": cell.trial_index,
                 "frozen_candidate_count": len(frozen_candidate_ids),
+                "frozen_candidate_ids": sorted(frozen_candidate_ids),
             },
             candidate_graph_ids=frozen_candidate_ids,
         )
