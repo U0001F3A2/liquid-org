@@ -269,6 +269,7 @@ def compose_and_run(
     random_seed: int | None = None,
     trial_metadata: dict | None = None,
     candidate_graph_ids: set[str] | None = None,
+    warmup_corpus_id: str | None = None,
 ) -> tuple[str, dict, TaskSignature]:
     """Compose an org for `task_description`, run it, and persist the new graph.
 
@@ -345,6 +346,11 @@ def compose_and_run(
             ),
             "random_seed": random_seed,
             "trial": dict(trial_metadata or {}),
+            "corpus": (
+                {"role": "warmup", "id": warmup_corpus_id}
+                if warmup_corpus_id is not None
+                else None
+            ),
         },
     )
 

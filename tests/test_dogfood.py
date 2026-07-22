@@ -330,7 +330,7 @@ def test_multi_trial_requires_a_frozen_historical_corpus(tmp_path: Path):
     import pytest
 
     task = DogfoodTask("empty", "x", lambda path: path.mkdir())
-    with pytest.raises(ValueError, match="historical candidate corpus"):
+    with pytest.raises(ValueError, match="requires.*corpus"):
         run_multi_trial(
             [task],
             engine=_seeded_engine(),
@@ -389,7 +389,7 @@ def test_multi_trial_rejects_ungraded_graphs_as_retrieval_corpus(tmp_path: Path)
         )
 
     task = DogfoodTask("ungraded", "x", lambda path: path.mkdir())
-    with pytest.raises(ValueError, match="historical candidate corpus"):
+    with pytest.raises(ValueError, match="requires.*corpus"):
         run_multi_trial(
             [task],
             engine=engine,

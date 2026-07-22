@@ -397,6 +397,7 @@ def test_random_baseline_is_seeded_and_persisted():
         "selection": "random-baseline",
         "random_seed": 17,
         "trial": {"execution_index": 3},
+        "corpus": None,
     }
 
 

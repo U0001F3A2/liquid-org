@@ -19,6 +19,7 @@ Design notes:
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -283,6 +284,7 @@ def run_multi_trial(
     task_class: str = "code_refactor",
     master_seed: int = 0,
     require_historical_candidates: bool = True,
+    warmup_corpus_id: str | None = None,
 ) -> list[TrialRecord]:
     """Run every randomized, paired (task × {ON, OFF} × trial) cell.
 
@@ -320,11 +322,16 @@ def run_multi_trial(
                 org_graphs.c.outcome_metrics_normalized,
             )
         ).all()
+    if require_historical_candidates and not warmup_corpus_id:
+        raise ValueError("retrieval experiment requires an explicit warmup_corpus_id")
     frozen_candidate_ids = {
         row.id
         for row in graph_rows
-        if not ((row.runtime_config or {}).get("composition") or {}).get("trial")
-        and isinstance((row.outcome_metrics_normalized or {}).get("composite"), (int, float))
+        if ((row.runtime_config or {}).get("composition") or {}).get("corpus")
+        == {"role": "warmup", "id": warmup_corpus_id}
+        and isinstance((score := (row.outcome_metrics_normalized or {}).get("composite")), (int, float))
+        and not isinstance(score, bool)
+        and math.isfinite(score)
     }
     if require_historical_candidates and not frozen_candidate_ids:
         raise ValueError(
