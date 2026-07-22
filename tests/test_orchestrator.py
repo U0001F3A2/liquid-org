@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 
 import sqlalchemy as sa
 
-from liquid_org.orchestrator import compose_and_run
+from liquid_org.orchestrator import _assign_members, _fetch_candidates, compose_and_run
+from liquid_org.orgs.seeds import HUB_AND_SPOKE
 from liquid_org.orgs.schema import org_edges, org_graphs, org_nodes
 from liquid_org.store.db import create_all, make_engine
 from liquid_org.talents.seeds import SEED_TALENTS, seed_talents_into
@@ -347,6 +348,112 @@ def test_seed_talents_into_is_idempotent():
     engine = _seeded_engine()
     second = seed_talents_into(engine)
     assert second == 0
+
+
+def test_random_baseline_is_seeded_and_persisted():
+    first_engine = _seeded_engine()
+    second_engine = _seeded_engine()
+    factory, _ = _factory_with_canned({})
+    signature = RecordingLLM(_signature_response("one-shot"))
+
+    first_id, _, _ = compose_and_run(
+        "x",
+        engine=first_engine,
+        llm_factory=factory,
+        signature_client=signature,
+        retrieval_enabled=False,
+        random_baseline=True,
+        random_seed=17,
+        trial_metadata={"execution_index": 3},
+    )
+    second_id, _, _ = compose_and_run(
+        "x",
+        engine=second_engine,
+        llm_factory=factory,
+        signature_client=RecordingLLM(_signature_response("one-shot")),
+        retrieval_enabled=False,
+        random_baseline=True,
+        random_seed=17,
+    )
+
+    def graph_shape(engine, graph_id):
+        with engine.connect() as conn:
+            graph = conn.execute(
+                sa.select(org_graphs).where(org_graphs.c.id == graph_id)
+            ).one()
+            nodes = conn.execute(
+                sa.select(org_nodes.c.node_label, org_nodes.c.talent_id)
+                .where(org_nodes.c.graph_id == graph_id)
+                .order_by(org_nodes.c.ordinal)
+            ).all()
+        return graph, [(node.node_label, node.talent_id) for node in nodes]
+
+    first, first_nodes = graph_shape(first_engine, first_id)
+    second, second_nodes = graph_shape(second_engine, second_id)
+    assert first.runtime_config["topology"] in {"linear", "hub-and-spoke"}
+    assert first_nodes == second_nodes
+    assert len({talent_id for _, talent_id in first_nodes}) == len(first_nodes)
+    assert first.runtime_config["composition"] == {
+        "selection": "random-baseline",
+        "random_seed": 17,
+        "trial": {"execution_index": 3},
+    }
+
+
+def test_random_baseline_requires_disabled_retrieval_and_a_seed():
+    engine = _seeded_engine()
+    factory, _ = _factory_with_canned({})
+    kwargs = {
+        "engine": engine,
+        "llm_factory": factory,
+        "signature_client": RecordingLLM(_signature_response("one-shot")),
+        "random_baseline": True,
+    }
+    import pytest
+
+    with pytest.raises(ValueError, match="retrieval_enabled=False"):
+        compose_and_run("x", **kwargs)
+    kwargs["retrieval_enabled"] = False
+    with pytest.raises(ValueError, match="random_seed"):
+        compose_and_run("x", **kwargs)
+
+
+def test_seeded_member_assignment_is_independent_of_pool_order():
+    from random import Random
+
+    forward = _assign_members(HUB_AND_SPOKE, list(SEED_TALENTS), rng=Random(31))
+    reverse = _assign_members(HUB_AND_SPOKE, list(reversed(SEED_TALENTS)), rng=Random(31))
+    assert forward == reverse
+
+
+def test_frozen_candidate_ids_exclude_graphs_added_after_snapshot():
+    engine = _seeded_engine()
+    _insert_completed_graph(
+        engine,
+        "g-historical",
+        topology_name="linear",
+        members={
+            "reader": "t-code-reader",
+            "proposer": "t-refactor-proposer",
+            "runner": "t-test-runner",
+            "auditor": "t-lint-auditor",
+        },
+    )
+    frozen = {"g-historical"}
+    _insert_completed_graph(
+        engine,
+        "g-experiment",
+        topology_name="linear",
+        members={
+            "reader": "t-code-reader",
+            "proposer": "t-refactor-proposer",
+            "runner": "t-test-runner",
+            "auditor": "t-lint-auditor",
+        },
+    )
+    assert [candidate.graph_id for candidate in _fetch_candidates(
+        engine, candidate_graph_ids=frozen
+    )] == ["g-historical"]
 
 
 def test_retrieval_disabled_skips_matcher_even_with_candidates():

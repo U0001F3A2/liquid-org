@@ -233,7 +233,20 @@ def test_multi_trial_harness_runs_every_cell(tmp_path: Path):
         ```
         """
     )
-    factory, _ = _canned_factory({"refactor-proposer": proposer_diff})
+    # The OFF arm assigns any active talent to the proposer slot, so make every
+    # fake talent emit the same valid diff. This keeps the test focused on
+    # harness scheduling rather than on persona quality.
+    factory, _ = _canned_factory(
+        {
+            "code-reader": proposer_diff,
+            "refactor-proposer": proposer_diff,
+            "test-runner": proposer_diff,
+            "lint-auditor": proposer_diff,
+            "planner": proposer_diff,
+            "diff-summarizer": proposer_diff,
+            "regression-checker": proposer_diff,
+        }
+    )
     sig_response = _signature_response()  # one-shot -> LINEAR
 
     # Wrap factory to also handle signature + matcher (signature_client/matcher_client
@@ -271,6 +284,7 @@ def test_multi_trial_harness_runs_every_cell(tmp_path: Path):
             repos_dir=tmp_path / "trials",
             trials_per_cell=2,
             llm_factory=factory,
+            require_historical_candidates=False,
         )
     finally:
         orch_mod.extract_signature = orig_extract
@@ -281,7 +295,10 @@ def test_multi_trial_harness_runs_every_cell(tmp_path: Path):
     modes = {r.mode for r in records}
     assert modes == {"on", "off"}
     assert all(r.task_key == "spaces" for r in records)
-    assert all(r.topology_used == "linear" for r in records)
+    assert {r.topology_used for r in records} <= {"linear", "hub-and-spoke"}
+    assert {r.execution_index for r in records} == set(range(4))
+    assert all(r.master_seed == 0 for r in records)
+    assert len({r.trial_seed for r in records}) == 4
 
     summary = cell_summary(records)
     assert "spaces" in summary
@@ -290,6 +307,36 @@ def test_multi_trial_harness_runs_every_cell(tmp_path: Path):
         assert summary["spaces"][mode]["n"] == 2
         assert summary["spaces"][mode]["apply_rate"] == 1.0
         assert summary["spaces"][mode]["mean_raw_composite"] == 1.0
+
+
+def test_trial_plan_is_seeded_and_keeps_treatment_pairs_adjacent():
+    from liquid_org.dogfood import DogfoodTask, build_trial_plan
+
+    task_a = DogfoodTask("a", "a", lambda _: None)
+    task_b = DogfoodTask("b", "b", lambda _: None)
+    first = build_trial_plan([task_a, task_b], trials_per_cell=2, master_seed=19)
+    second = build_trial_plan([task_a, task_b], trials_per_cell=2, master_seed=19)
+
+    assert first == second
+    assert len({cell.trial_seed for cell in first}) == len(first)
+    for index in range(0, len(first), 2):
+        left, right = first[index : index + 2]
+        assert (left.task.key, left.trial_index) == (right.task.key, right.trial_index)
+        assert {left.mode, right.mode} == {"on", "off"}
+
+
+def test_multi_trial_requires_a_frozen_historical_corpus(tmp_path: Path):
+    from liquid_org.dogfood import DogfoodTask, run_multi_trial
+    import pytest
+
+    task = DogfoodTask("empty", "x", lambda path: path.mkdir())
+    with pytest.raises(ValueError, match="historical candidate corpus"):
+        run_multi_trial(
+            [task],
+            engine=_seeded_engine(),
+            repos_dir=tmp_path / "trials",
+            trials_per_cell=1,
+        )
 
 
 def test_multi_trial_refuses_to_overwrite_existing_repo(tmp_path: Path):

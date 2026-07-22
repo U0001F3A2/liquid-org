@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+from random import Random
 
 from sqlalchemy.engine import Engine
 
@@ -31,9 +32,6 @@ from liquid_org.eval.grader import grade_refactor
 from liquid_org.feedback.recorder import record_outcome_for_graph
 from liquid_org.orchestrator import LLMFactory, compose_and_run
 from liquid_org.runtime.patch_apply import apply_diff, extract_diff
-
-PROPOSER_TALENT_ID = "t-refactor-proposer"
-
 
 @dataclass(frozen=True)
 class DogfoodTask:
@@ -109,6 +107,10 @@ def run_one_dogfood_task(
     signature_client: LLMCaller | None = None,
     matcher_client: LLMCaller | None = None,
     retrieval_enabled: bool = True,
+    random_baseline: bool = False,
+    random_seed: int | None = None,
+    trial_metadata: dict | None = None,
+    candidate_graph_ids: set[str] | None = None,
 ) -> DogfoodResult:
     """Run one full dogfood iteration. Idempotent w.r.t. inputs.
 
@@ -125,9 +127,23 @@ def run_one_dogfood_task(
         signature_client=signature_client,
         matcher_client=matcher_client,
         retrieval_enabled=retrieval_enabled,
+        random_baseline=random_baseline,
+        random_seed=random_seed,
+        trial_metadata=trial_metadata,
+        candidate_graph_ids=candidate_graph_ids,
     )
 
-    proposer_output = state.get("artifacts", {}).get(PROPOSER_TALENT_ID, "")
+    # The experiment's random baseline deliberately assigns talents to slots
+    # without role matching. The actionable output is therefore identified by
+    # the stable graph slot, not by a particular talent identity.
+    proposer_output = next(
+        (
+            message["content"]
+            for message in reversed(state.get("messages", []))
+            if message["node_label"] == "proposer"
+        ),
+        "",
+    )
     diff = extract_diff(proposer_output)
     if diff is None:
         apply_ok = False
@@ -205,6 +221,56 @@ class TrialRecord:
     normalized_composite: float
     parent_graph_id: str | None
     apply_message: str
+    master_seed: int
+    trial_seed: int
+    execution_index: int
+
+
+@dataclass(frozen=True)
+class TrialPlan:
+    """One reproducible cell in the paired retrieval experiment."""
+
+    task: DogfoodTask
+    mode: str
+    trial_index: int
+    trial_seed: int
+    execution_index: int
+
+
+def build_trial_plan(
+    tasks: list[DogfoodTask], *, trials_per_cell: int, master_seed: int
+) -> list[TrialPlan]:
+    """Create shuffled, adjacent ON/OFF blocks from a recorded master seed.
+
+    Adjacent execution limits temporal model drift within each task/trial
+    comparison while still randomizing which arm goes first. Individual cell
+    seeds are independent 63-bit values so every OFF composition is replayable.
+    """
+    if trials_per_cell <= 0:
+        raise ValueError("trials_per_cell must be positive")
+    keys = [task.key for task in tasks]
+    if len(keys) != len(set(keys)):
+        raise ValueError("dogfood task keys must be unique")
+
+    rng = Random(master_seed)
+    blocks = [(task, trial_index) for task in tasks for trial_index in range(trials_per_cell)]
+    rng.shuffle(blocks)
+
+    plan: list[TrialPlan] = []
+    for task, trial_index in blocks:
+        modes = ["on", "off"]
+        rng.shuffle(modes)
+        for mode in modes:
+            plan.append(
+                TrialPlan(
+                    task=task,
+                    mode=mode,
+                    trial_index=trial_index,
+                    trial_seed=rng.randrange(1 << 63),
+                    execution_index=len(plan),
+                )
+            )
+    return plan
 
 
 def run_multi_trial(
@@ -215,8 +281,10 @@ def run_multi_trial(
     trials_per_cell: int = 2,
     llm_factory: LLMFactory | None = None,
     task_class: str = "code_refactor",
+    master_seed: int = 0,
+    require_historical_candidates: bool = True,
 ) -> list[TrialRecord]:
-    """Run every (task × {ON, OFF} × trial) cell sequentially.
+    """Run every randomized, paired (task × {ON, OFF} × trial) cell.
 
     Each trial gets a fresh tmp repo via `task.bootstrap()`. Trial results
     accumulate in the shared engine — later trials with retrieval ON can
@@ -230,58 +298,92 @@ def run_multi_trial(
 
     from liquid_org.orgs.schema import org_graphs
 
+    plan = build_trial_plan(
+        tasks, trials_per_cell=trials_per_cell, master_seed=master_seed
+    )
+    # Validate every destination before starting any LLM call, so a collision
+    # cannot leave a partially completed experiment whose schedule was altered.
+    destinations = [
+        repos_dir / f"{cell.task.key}-{cell.mode}-{cell.trial_index}" for cell in plan
+    ]
+    existing = [path for path in destinations if path.exists()]
+    if existing:
+        raise RuntimeError(f"trial repo already exists at {existing[0]}; clear repos_dir first")
+
+    # Retrieval may use historical graphs that existed before this run, but it
+    # may never consume a newly-created ON or OFF trial graph. Otherwise the
+    # randomized execution order changes the treatment's candidate corpus.
+    with engine.connect() as conn:
+        frozen_candidate_ids = {
+            row.id for row in conn.execute(sa.select(org_graphs.c.id)).all()
+        }
+    if require_historical_candidates and not frozen_candidate_ids:
+        raise ValueError(
+            "retrieval experiment requires a non-empty historical candidate corpus; "
+            "provision and grade warm-up graphs before freezing the trial run"
+        )
+
     records: list[TrialRecord] = []
     repos_dir.mkdir(parents=True, exist_ok=True)
 
-    for task in tasks:
-        for mode in ("on", "off"):
-            for trial_idx in range(trials_per_cell):
-                repo = repos_dir / f"{task.key}-{mode}-{trial_idx}"
-                if repo.exists():
-                    # Conservative: never silently overwrite.
-                    raise RuntimeError(
-                        f"trial repo already exists at {repo}; clear repos_dir first"
-                    )
-                task.bootstrap(repo)
+    for cell in plan:
+        task = cell.task
+        repo = repos_dir / f"{task.key}-{cell.mode}-{cell.trial_index}"
+        task.bootstrap(repo)
 
-                t0 = time.time()
-                result = run_one_dogfood_task(
-                    task.description,
-                    repo,
-                    engine=engine,
-                    task_class=task_class,
-                    llm_factory=llm_factory,
-                    retrieval_enabled=(mode == "on"),
-                )
-                duration = time.time() - t0
+        t0 = time.time()
+        result = run_one_dogfood_task(
+            task.description,
+            repo,
+            engine=engine,
+            task_class=task_class,
+            llm_factory=llm_factory,
+            retrieval_enabled=(cell.mode == "on"),
+            random_baseline=(cell.mode == "off"),
+            random_seed=cell.trial_seed if cell.mode == "off" else None,
+            trial_metadata={
+                "master_seed": master_seed,
+                "trial_seed": cell.trial_seed,
+                "execution_index": cell.execution_index,
+                "task_key": task.key,
+                "mode": cell.mode,
+                "trial_index": cell.trial_index,
+                "frozen_candidate_count": len(frozen_candidate_ids),
+            },
+            candidate_graph_ids=frozen_candidate_ids,
+        )
+        duration = time.time() - t0
 
-                # Pull raw composite from the DB (recorder wrote it).
-                with engine.connect() as conn:
-                    row = conn.execute(
-                        sa.select(org_graphs.c.raw_outcome).where(
-                            org_graphs.c.id == result.graph_id
-                        )
-                    ).one()
-                raw_composite = (
-                    (row.raw_outcome or {}).get("axes", {}).get("composite", 0.0)
+        # Pull raw composite from the DB (recorder wrote it).
+        with engine.connect() as conn:
+            row = conn.execute(
+                sa.select(org_graphs.c.raw_outcome).where(
+                    org_graphs.c.id == result.graph_id
                 )
+            ).one()
+        raw_composite = (
+            (row.raw_outcome or {}).get("axes", {}).get("composite", 0.0)
+        )
 
-                records.append(
-                    TrialRecord(
-                        task_key=task.key,
-                        mode=mode,
-                        trial_index=trial_idx,
-                        duration_s=round(duration, 2),
-                        graph_id=result.graph_id,
-                        topology_used=result.topology_used,
-                        apply_ok=result.apply_ok,
-                        proposer_emitted_diff=result.proposer_emitted_diff,
-                        raw_composite=float(raw_composite),
-                        normalized_composite=float(result.normalized["composite"]),
-                        parent_graph_id=result.parent_graph_id,
-                        apply_message=result.apply_message,
-                    )
-                )
+        records.append(
+            TrialRecord(
+                task_key=task.key,
+                mode=cell.mode,
+                trial_index=cell.trial_index,
+                duration_s=round(duration, 2),
+                graph_id=result.graph_id,
+                topology_used=result.topology_used,
+                apply_ok=result.apply_ok,
+                proposer_emitted_diff=result.proposer_emitted_diff,
+                raw_composite=float(raw_composite),
+                normalized_composite=float(result.normalized["composite"]),
+                parent_graph_id=result.parent_graph_id,
+                apply_message=result.apply_message,
+                master_seed=master_seed,
+                trial_seed=cell.trial_seed,
+                execution_index=cell.execution_index,
+            )
+        )
 
     return records
 
