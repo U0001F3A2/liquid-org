@@ -313,14 +313,19 @@ def run_multi_trial(
     # may never consume a newly-created ON or OFF trial graph. Otherwise the
     # randomized execution order changes the treatment's candidate corpus.
     with engine.connect() as conn:
-        frozen_candidate_ids = {
-            row.id
-            for row in conn.execute(
-                sa.select(org_graphs.c.id).where(
-                    org_graphs.c.outcome_metrics_normalized.is_not(None)
-                )
-            ).all()
-        }
+        graph_rows = conn.execute(
+            sa.select(
+                org_graphs.c.id,
+                org_graphs.c.runtime_config,
+                org_graphs.c.outcome_metrics_normalized,
+            )
+        ).all()
+    frozen_candidate_ids = {
+        row.id
+        for row in graph_rows
+        if not ((row.runtime_config or {}).get("composition") or {}).get("trial")
+        and isinstance((row.outcome_metrics_normalized or {}).get("composite"), (int, float))
+    }
     if require_historical_candidates and not frozen_candidate_ids:
         raise ValueError(
             "retrieval experiment requires a non-empty historical candidate corpus; "

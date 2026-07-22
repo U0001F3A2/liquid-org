@@ -357,6 +357,36 @@ def test_multi_trial_rejects_ungraded_graphs_as_retrieval_corpus(tmp_path: Path)
                 runtime_config={"runtime": "langgraph", "topology": "linear"},
             )
         )
+        conn.execute(
+            org_graphs.insert().values(
+                id="g-prior-experiment",
+                task_signature_v2={
+                    "embedding": "prior trial",
+                    "tool_requirements": [],
+                    "decision_depth": "one-shot",
+                    "output_modality": "code-patch",
+                },
+                runtime_config={
+                    "runtime": "langgraph",
+                    "topology": "linear",
+                    "composition": {"trial": {"master_seed": 7}},
+                },
+                outcome_metrics_normalized={"composite": 1.0},
+            )
+        )
+        conn.execute(
+            org_graphs.insert().values(
+                id="g-malformed-score",
+                task_signature_v2={
+                    "embedding": "bad score",
+                    "tool_requirements": [],
+                    "decision_depth": "one-shot",
+                    "output_modality": "code-patch",
+                },
+                runtime_config={"runtime": "langgraph", "topology": "linear"},
+                outcome_metrics_normalized={},
+            )
+        )
 
     task = DogfoodTask("ungraded", "x", lambda path: path.mkdir())
     with pytest.raises(ValueError, match="historical candidate corpus"):
