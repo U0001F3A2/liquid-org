@@ -121,7 +121,9 @@ def default_llm_factory(talent: TalentSeed) -> LLMCaller:
 def _load_talent_pool(engine: Engine) -> list[TalentSeed]:
     with engine.begin() as conn:
         rows = conn.execute(
-            sa.select(talents).where(talents.c.archived.is_(False))
+            sa.select(talents)
+            .where(talents.c.archived.is_(False))
+            .order_by(talents.c.id)
         ).all()
     return [
         TalentSeed(
@@ -406,6 +408,7 @@ def _fetch_candidates(
     query_signature: TaskSignature | None = None,
     *,
     rng: random.Random | None = None,
+    candidate_graph_ids: frozenset[str] | None = None,
 ) -> list[OrgGraphCandidate]:
     """v0.6 candidate cascade: quality gate → Revise filter → bucket →
     BM25 narrow → Pareto top-scorer + Thompson-sampled exploration row.
@@ -460,15 +463,21 @@ def _fetch_candidates(
 
     `rng`: optional `random.Random` for deterministic Thompson picks in
     tests. Production callers leave this unset and use module-level `_rng`.
+
+    `candidate_graph_ids`: an optional immutable experiment allowlist. It is
+    applied in the initial SELECT, before every existing quality, safety,
+    cohort, diversity, BM25, Pareto, and Thompson gate. An explicit empty
+    allowlist returns no candidates; it never falls back to the live corpus.
     """
+    if candidate_graph_ids is not None and not candidate_graph_ids:
+        return []
     sampler = rng if rng is not None else _rng
 
     with engine.begin() as conn:
-        rows = conn.execute(
-            sa.select(org_graphs)
-            .where(org_graphs.c.superseded_by.is_(None))
-            .order_by(org_graphs.c.created_at.desc())
-        ).all()
+        query = sa.select(org_graphs).where(org_graphs.c.superseded_by.is_(None))
+        if candidate_graph_ids is not None:
+            query = query.where(org_graphs.c.id.in_(candidate_graph_ids))
+        rows = conn.execute(query.order_by(org_graphs.c.created_at.desc())).all()
 
     # v0.5 quality gate: drop ungraded / partial-success graphs.
     rows = [r for r in rows if _passed_all_axes(r)]
@@ -873,7 +882,23 @@ def _pick_cross_shard_neighbor(
 def _assign_members(
     topology: SeedTopology,
     pool: list[TalentSeed],
+    *,
+    rng: random.Random | None = None,
 ) -> dict[str, TalentSeed]:
+    if rng is not None:
+        if len(pool) < len(topology.slots):
+            raise ValueError(
+                f"talent pool has {len(pool)} members but topology "
+                f"{topology.name!r} needs {len(topology.slots)} unique members"
+            )
+        stable_pool = sorted(pool, key=lambda talent: talent["id"])
+        return {
+            slot.label: talent
+            for slot, talent in zip(
+                topology.slots, rng.sample(stable_pool, len(topology.slots))
+            )
+        }
+
     by_role = {seed["id"].removeprefix("t-"): seed for seed in pool}
     members: dict[str, TalentSeed] = {}
     for slot in topology.slots:
@@ -888,13 +913,22 @@ def _assign_members(
     return members
 
 
-def _pick_seed_topology(signature: TaskSignature) -> SeedTopology:
+def _pick_seed_topology(
+    signature: TaskSignature, *, rng: random.Random | None = None
+) -> SeedTopology:
     """Axis 3: choose a starting topology from the signature's decision depth.
 
       one-shot   -> LINEAR (sequential pipeline, no coordinator)
       multi-step -> HUB_AND_SPOKE (planner coordinates specialists)
       debate     -> DEBATE (bounded proposer<->auditor rounds + adjudication)
     """
+    if rng is not None:
+        # The experiment baseline must be runnable and comparable across
+        # versions. DEBATE has a compiler in v1.x, but its multi-round
+        # messages and adjudicator semantics are not comparable with the
+        # single-pass LINEAR/HUB treatment shapes.
+        return rng.choice((LINEAR, HUB_AND_SPOKE))
+
     depth = signature.get("decision_depth", "multi-step")
     if depth == "one-shot":
         return LINEAR
@@ -989,20 +1023,23 @@ def _persist_new_graph(
     members: dict[str, TalentSeed],
     *,
     parent_graph_id: str | None = None,
+    composition_metadata: dict | None = None,
 ) -> None:
+    runtime_config = {
+        "runtime": "langgraph",
+        "topology": topology.name,
+        # v1.5 (self-dev): persist the FULL structure so machine-mutated
+        # topologies can be rehydrated for reuse.
+        "topology_struct": topology_to_dict(topology),
+    }
+    if composition_metadata:
+        runtime_config["composition"] = dict(composition_metadata)
     with engine.begin() as conn:
         conn.execute(
             org_graphs.insert().values(
                 id=graph_id,
                 task_signature_v2=dict(signature),
-                runtime_config={
-                    "runtime": "langgraph",
-                    "topology": topology.name,
-                    # v1.5 (self-dev): persist the FULL structure so
-                    # machine-mutated topologies (whose name isn't in
-                    # SEED_TOPOLOGIES) can be rehydrated for reuse.
-                    "topology_struct": topology_to_dict(topology),
-                },
+                runtime_config=runtime_config,
                 parent_graph_id=parent_graph_id,
                 # v1.5 DRIFT-2: stamp the running EXTRACTION_PROMPT
                 # fingerprint so future `_fetch_candidates` calls can
@@ -1084,6 +1121,11 @@ def compose_and_run(
     retrieval_enabled: bool = True,
     reseed_probability: float = 0.0,
     signature_cache: SignatureCache | None = None,
+    random_baseline: bool = False,
+    random_seed: int | None = None,
+    trial_metadata: dict | None = None,
+    candidate_graph_ids: frozenset[str] | None = None,
+    warmup_corpus_id: str | None = None,
 ) -> tuple[str, dict, TaskSignature]:
     """Compose an org for `task_description`, run it, and persist the new graph.
 
@@ -1094,9 +1136,17 @@ def compose_and_run(
     matched graph's exact topology and member assignments are loaded, and
     the new graph's parent_graph_id points back for lineage.
 
-    When `retrieval_enabled=False`, the matcher is skipped entirely (no LLM
-    call), no past graphs can be reused, and the seed-topology path runs
-    every time. Used by the dogfood harness's retrieval-OFF baseline mode.
+    When `random_baseline=True`, retrieval must be disabled and `random_seed`
+    is required. A local PRNG chooses a runnable LINEAR/HUB topology and a
+    unique, role-agnostic talent assignment. This makes the OFF arm both a
+    genuine random baseline and exactly replayable without perturbing the
+    module-level Thompson/reseed RNG.
+
+    `candidate_graph_ids`, when provided, freezes retrieval to an immutable
+    historical allowlist. Existing quality, safety, cohort, BM25, Pareto, and
+    Thompson gates continue to run inside that boundary. When `random_seed`
+    is supplied on a retrieval run, it also makes the Thompson exploration
+    draw replayable for that cell.
 
     `signature_cache` (v1.5 bridge): when provided, signature extraction
     consults the cache before calling the model and writes on miss. Required
@@ -1106,6 +1156,13 @@ def compose_and_run(
     same signature, preserving retrieval reproducibility. None = current
     behavior (every call hits the model).
     """
+    if random_baseline and retrieval_enabled:
+        raise ValueError("random_baseline requires retrieval_enabled=False")
+    if random_baseline and random_seed is None:
+        raise ValueError("random_baseline requires a recorded random_seed")
+    if warmup_corpus_id is not None and not warmup_corpus_id.strip():
+        raise ValueError("warmup_corpus_id must be non-empty when provided")
+
     factory = llm_factory or default_llm_factory
     signature = extract_signature(
         task_description, client=signature_client, cache=signature_cache
@@ -1114,8 +1171,14 @@ def compose_and_run(
     # v0.6: pass the signature into the cascade so BM25 narrowing can run.
     # When retrieval is disabled, skip the fetch entirely (no LLM matcher call,
     # no past graphs can be reused — dogfood retrieval-OFF baseline mode).
+    candidate_rng = random.Random(random_seed) if random_seed is not None else None
     candidates = (
-        _fetch_candidates(engine, query_signature=signature)
+        _fetch_candidates(
+            engine,
+            query_signature=signature,
+            rng=candidate_rng,
+            candidate_graph_ids=candidate_graph_ids,
+        )
         if retrieval_enabled
         else []
     )
@@ -1143,11 +1206,27 @@ def compose_and_run(
         if topology_and_members is not None:
             reused_from = matches[0].graph_id
 
+    baseline_rng = random.Random(random_seed) if random_baseline else None
     if topology_and_members is None:
-        topology = _pick_seed_topology(signature)
-        members = _assign_members(topology, pool)
+        topology = _pick_seed_topology(signature, rng=baseline_rng)
+        members = _assign_members(topology, pool, rng=baseline_rng)
     else:
         topology, members = topology_and_members
+
+    composition_metadata = {
+        "selection": (
+            "random-baseline"
+            if random_baseline
+            else ("retrieved" if reused_from else "signature-seed")
+        ),
+        "random_seed": random_seed,
+        "trial": dict(trial_metadata or {}),
+    }
+    if warmup_corpus_id is not None:
+        composition_metadata["corpus"] = {
+            "role": "warmup",
+            "id": warmup_corpus_id,
+        }
 
     return _build_run_persist(
         engine,
@@ -1157,6 +1236,7 @@ def compose_and_run(
         members=members,
         factory=factory,
         reused_from=reused_from,
+        composition_metadata=composition_metadata,
     )
 
 
@@ -1321,6 +1401,7 @@ def _build_run_persist(
     factory: LLMFactory,
     reused_from: str | None,
     force_general: bool = False,
+    composition_metadata: dict | None = None,
 ) -> tuple[str, dict, TaskSignature]:
     """Compile → run → persist a chosen (topology, members) pair.
 
@@ -1363,19 +1444,23 @@ def _build_run_persist(
         topology,
         members,
         parent_graph_id=reused_from,
+        composition_metadata=composition_metadata,
     )
 
     # v0.2: write per-graph artifacts to disk so future matchers can read
     # the full execution trace, not just the typed signature. See
     # liquid_org/store/artifacts.py and Meta-Harness Table 3.
+    artifact_runtime_config = {
+        "runtime": "langgraph",
+        "topology": topology.name,
+        "topology_struct": topology_to_dict(topology),
+    }
+    if composition_metadata:
+        artifact_runtime_config["composition"] = dict(composition_metadata)
     write_compose_artifacts(
         graph_id,
         signature=signature,
-        runtime_config={
-            "runtime": "langgraph",
-            "topology": topology.name,
-            "topology_struct": topology_to_dict(topology),
-        },
+        runtime_config=artifact_runtime_config,
         messages=list(final_state.get("messages", [])),
         members=members,
     )

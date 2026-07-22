@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import random
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -35,6 +36,20 @@ from liquid_org.feedback.significance import (
 )
 from liquid_org.store.db import DEFAULT_DB_URL, create_all, make_engine
 from liquid_org.talents.seeds import seed_talents_into
+
+
+def _configure_utf8_console() -> None:
+    """Keep Unicode CLI help usable on legacy Windows code pages."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8")
+        except (OSError, ValueError):
+            # Some embedding hosts expose non-reconfigurable text streams.
+            # Their encoding is outside this CLI's control.
+            continue
 
 
 # ---------------------------------------------------------------------------
@@ -1232,6 +1247,7 @@ def _print_lift_significance(
 
 
 def main() -> None:
+    _configure_utf8_console()
     parser = argparse.ArgumentParser(
         description="Multi-trial dogfood: 2 tasks × 2 modes (retrieval ON/OFF) × N trials."
     )
@@ -1261,7 +1277,18 @@ def main() -> None:
         "--seed",
         type=int,
         default=None,
-        help="seed for Thompson-sampling RNG (optional, for reproducibility)",
+        help=(
+            "master seed for schedule/OFF baseline and Thompson sampling "
+            "(default: 0, yielding a reproducible run)"
+        ),
+    )
+    parser.add_argument(
+        "--warmup-corpus-id",
+        required=False,
+        help=(
+            "explicit corpus ID whose finite-scored warmup graphs form the "
+            "frozen retrieval allowlist (required when running trials)"
+        ),
     )
     parser.add_argument(
         "--agent-sdk",
@@ -1290,6 +1317,8 @@ def main() -> None:
         for task in TASKS:
             print(task.key)
         raise SystemExit(0)
+    if not args.warmup_corpus_id:
+        parser.error("--warmup-corpus-id is required when running trials")
 
     db_url = f"sqlite:///{args.db_path}" if args.db_path else DEFAULT_DB_URL
     engine = make_engine(db_url)
@@ -1341,6 +1370,8 @@ def main() -> None:
             matcher_client=matcher_client,
             signature_cache=signature_cache,
             judge_client=judge_client,
+            master_seed=args.seed if args.seed is not None else 0,
+            warmup_corpus_id=args.warmup_corpus_id,
         )
 
     if not args.quiet:

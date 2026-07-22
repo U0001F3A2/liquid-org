@@ -58,7 +58,17 @@ def test_agent_sdk_flag_threads_bridge(monkeypatch, capsys):
 
     monkeypatch.setattr(bridge_mod, "build_agent_sdk_seams", _spy_build)
 
-    monkeypatch.setattr(sys, "argv", ["run_multi_trial", "1", "--agent-sdk"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_multi_trial",
+            "1",
+            "--agent-sdk",
+            "--warmup-corpus-id",
+            "warm-test",
+        ],
+    )
 
     module.main()
     capsys.readouterr()
@@ -75,6 +85,7 @@ def test_agent_sdk_flag_threads_bridge(monkeypatch, capsys):
         assert captured.get(key) is not None, (
             f"--agent-sdk must forward {key!r}; got {captured.get(key)!r}"
         )
+    assert captured["warmup_corpus_id"] == "warm-test"
 
     # The llm_factory threaded through is the agent-sdk one: invoking it on a
     # minimal talent yields an AgentSdkCaller (no live call — construction only).
@@ -104,7 +115,11 @@ def test_default_path_does_not_construct_agent_sdk_bridge(monkeypatch, capsys):
 
     monkeypatch.setattr(bridge_mod, "build_agent_sdk_seams", _no_agent_sdk)
 
-    monkeypatch.setattr(sys, "argv", ["run_multi_trial", "1"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["run_multi_trial", "1", "--warmup-corpus-id", "warm-test"],
+    )
 
     module.main()
     capsys.readouterr()
@@ -116,3 +131,4 @@ def test_default_path_does_not_construct_agent_sdk_bridge(monkeypatch, capsys):
         assert captured.get(key) is None, (
             f"default path must pass {key}=None; got {captured.get(key)!r}"
         )
+    assert captured["warmup_corpus_id"] == "warm-test"

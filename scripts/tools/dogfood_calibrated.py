@@ -92,7 +92,18 @@ def main() -> None:
         "--seed",
         type=int,
         default=None,
-        help="seed for Thompson-sampling RNG (optional, for reproducibility)",
+        help=(
+            "master seed for schedule/OFF baseline and Thompson sampling "
+            "(default: 0, yielding a reproducible run)"
+        ),
+    )
+    parser.add_argument(
+        "--warmup-corpus-id",
+        required=False,
+        help=(
+            "explicit corpus ID whose finite-scored warmup graphs form the "
+            "frozen retrieval allowlist (required when running trials)"
+        ),
     )
     parser.add_argument(
         "--version",
@@ -160,6 +171,8 @@ def main() -> None:
         for task in tasks:
             print(task.key)
         sys.exit(0)
+    if not args.warmup_corpus_id:
+        parser.error("--warmup-corpus-id is required when running trials")
 
     print(
         f"calibrated dogfood: {len(tasks)} tasks × 2 modes × {n_trials} trials "
@@ -201,6 +214,8 @@ def main() -> None:
             signature_cache=signature_cache,
             judge_client=judge_client,
             progress=print,
+            master_seed=args.seed if args.seed is not None else 0,
+            warmup_corpus_id=args.warmup_corpus_id,
         )
 
     if args.repos_dir:

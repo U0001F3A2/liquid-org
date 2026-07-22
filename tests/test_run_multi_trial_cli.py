@@ -47,7 +47,11 @@ def test_lift_blocks_print_significance(monkeypatch, capsys):
     monkeypatch.setattr(module, "cell_summary", lambda _r: fake_summary)
     monkeypatch.setattr(module, "trial_records_to_table", lambda _r: "")
 
-    monkeypatch.setattr(sys, "argv", ["run_multi_trial", "1"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["run_multi_trial", "1", "--warmup-corpus-id", "warm-test"],
+    )
 
     module.main()
     out = capsys.readouterr().out
@@ -71,7 +75,11 @@ def test_lift_significance_skips_below_two_pairs(monkeypatch, capsys):
     monkeypatch.setattr(module, "cell_summary", lambda _r: {})
     monkeypatch.setattr(module, "trial_records_to_table", lambda _r: "")
 
-    monkeypatch.setattr(sys, "argv", ["run_multi_trial", "1"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["run_multi_trial", "1", "--warmup-corpus-id", "warm-test"],
+    )
 
     module.main()
     out = capsys.readouterr().out
@@ -101,7 +109,11 @@ def test_binary_lift_filters_one_sided_tasks(monkeypatch, capsys):
     monkeypatch.setattr(module, "seed_talents_into", lambda *_a, **_kw: 0)
     monkeypatch.setattr(module, "cell_summary", lambda _r: fake_summary)
     monkeypatch.setattr(module, "trial_records_to_table", lambda _r: "")
-    monkeypatch.setattr(sys, "argv", ["run_multi_trial", "1"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["run_multi_trial", "1", "--warmup-corpus-id", "warm-test"],
+    )
 
     module.main()
     out = capsys.readouterr().out

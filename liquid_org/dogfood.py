@@ -19,10 +19,12 @@ Design notes:
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+from random import Random
 
 from sqlalchemy.engine import Engine
 
@@ -35,7 +37,7 @@ from liquid_org.feedback.auto_evolve import (
 )
 from liquid_org.feedback.recorder import record_outcome_for_graph
 from liquid_org.feedback.recorder.axes import grader_result_to_axes
-from liquid_org.orchestrator import LLMFactory, compose_and_run
+from liquid_org.orchestrator import LLMFactory, _passed_all_axes, compose_and_run
 from liquid_org.runtime.patch_apply import apply_diff, extract_diff
 from liquid_org.store.artifacts import write_grader_artifact, write_patch_artifact
 
@@ -204,6 +206,11 @@ def run_one_dogfood_task(
     matcher_client: LLMCaller | None = None,
     signature_cache: "object | None" = None,
     retrieval_enabled: bool = True,
+    random_baseline: bool = False,
+    random_seed: int | None = None,
+    trial_metadata: dict | None = None,
+    candidate_graph_ids: frozenset[str] | None = None,
+    warmup_corpus_id: str | None = None,
     judge_client: LLMCaller | None = None,
     judge_enabled: bool = False,
 ) -> DogfoodResult:
@@ -248,6 +255,11 @@ def run_one_dogfood_task(
         matcher_client=matcher_client,
         signature_cache=signature_cache,
         retrieval_enabled=retrieval_enabled,
+        random_baseline=random_baseline,
+        random_seed=random_seed,
+        trial_metadata=trial_metadata,
+        candidate_graph_ids=candidate_graph_ids,
+        warmup_corpus_id=warmup_corpus_id,
     )
 
     _in1, _out1, _usd1 = global_tracker().totals()
@@ -255,7 +267,16 @@ def run_one_dogfood_task(
     llm_output_tokens = _out1 - _out0
     llm_usd = round(_usd1 - _usd0, 6)
 
-    proposer_output = state.get("artifacts", {}).get(PROPOSER_TALENT_ID, "")
+    # Random baselines intentionally assign talents without role matching, so
+    # the proposer talent ID is not stable. The graph slot label is stable.
+    proposer_output = next(
+        (
+            message.get("content", "")
+            for message in reversed(state.get("messages", []))
+            if message.get("node_label") == "proposer"
+        ),
+        "",
+    )
     diff = extract_diff(proposer_output)
     if diff is None:
         apply_ok = False
@@ -463,6 +484,100 @@ class TrialRecord:
     # 0 under fake callers (they don't feed the usage tracker).
     llm_total_tokens: int | None = None
     llm_usd: float | None = None
+    # Reproducibility protocol. Defaults preserve compatibility for callers
+    # that construct diagnostic rows outside the live harness.
+    master_seed: int | None = None
+    trial_seed: int | None = None
+    execution_index: int | None = None
+    warmup_corpus_id: str | None = None
+
+
+@dataclass(frozen=True)
+class TrialPlan:
+    """One reproducible cell in the paired retrieval experiment."""
+
+    task: DogfoodTask
+    mode: str
+    trial_index: int
+    trial_seed: int
+    execution_index: int
+
+
+def build_trial_plan(
+    tasks: list[DogfoodTask], *, trials_per_cell: int, master_seed: int
+) -> list[TrialPlan]:
+    """Build shuffled blocks whose ON/OFF cells remain adjacent.
+
+    The master seed determines block order, arm order within each block, and
+    each cell's independent 63-bit seed. The schedule can therefore be
+    persisted and replayed without depending on module-global RNG state.
+    """
+    if trials_per_cell <= 0:
+        raise ValueError("trials_per_cell must be positive")
+    keys = [task.key for task in tasks]
+    if len(keys) != len(set(keys)):
+        raise ValueError("dogfood task keys must be unique")
+
+    rng = Random(master_seed)
+    blocks = [
+        (task, trial_index)
+        for task in tasks
+        for trial_index in range(trials_per_cell)
+    ]
+    rng.shuffle(blocks)
+
+    plan: list[TrialPlan] = []
+    for task, trial_index in blocks:
+        modes = ["on", "off"]
+        rng.shuffle(modes)
+        for mode in modes:
+            plan.append(
+                TrialPlan(
+                    task=task,
+                    mode=mode,
+                    trial_index=trial_index,
+                    trial_seed=rng.randrange(1 << 63),
+                    execution_index=len(plan),
+                )
+            )
+    return plan
+
+
+def _freeze_warmup_candidate_ids(
+    engine: Engine, *, warmup_corpus_id: str
+) -> frozenset[str]:
+    """Return the exact graded graph allowlist for one named warmup corpus."""
+    if not warmup_corpus_id or not warmup_corpus_id.strip():
+        raise ValueError("retrieval experiment requires an explicit warmup_corpus_id")
+
+    import sqlalchemy as sa
+
+    from liquid_org.orgs.schema import org_graphs
+
+    with engine.connect() as conn:
+        rows = conn.execute(sa.select(org_graphs)).all()
+
+    admitted: set[str] = set()
+    for row in rows:
+        composition = (row.runtime_config or {}).get("composition") or {}
+        if composition.get("corpus") != {
+            "role": "warmup",
+            "id": warmup_corpus_id,
+        }:
+            continue
+        # The frozen experiment corpus must use the same historical-parent
+        # quality gate as live retrieval.  Otherwise provenance metadata can
+        # claim more eligible candidates than the retrieval cascade admits.
+        if not _passed_all_axes(row):
+            continue
+        score = (row.outcome_metrics_normalized or {}).get("composite")
+        if (
+            isinstance(score, (int, float))
+            and not isinstance(score, bool)
+            and math.isfinite(score)
+        ):
+            admitted.add(row.id)
+    return frozenset(admitted)
 
 
 # v0.6.1: classification of infrastructure-level LLM exceptions. The point is
@@ -542,13 +657,17 @@ def run_multi_trial(
     backoff_base_s: float = 5.0,
     backoff_cap_s: float = 60.0,
     sleep: Callable[[float], None] = time.sleep,
+    master_seed: int = 0,
+    require_historical_candidates: bool = True,
+    warmup_corpus_id: str | None = None,
 ) -> list[TrialRecord]:
-    """Run every (task × {ON, OFF} × trial) cell sequentially.
+    """Run a seeded schedule of adjacent ON/OFF trial pairs.
 
-    Each trial gets a fresh tmp repo via `task.bootstrap()`. Trial results
-    accumulate in the shared engine — later trials with retrieval ON can
-    reuse graphs from earlier ones; OFF trials still record outcomes but
-    skip the matcher.
+    Each trial gets a fresh tmp repo via `task.bootstrap()`. Retrieval is
+    frozen before the first LLM call to finite-scored graphs explicitly
+    marked as members of `warmup_corpus_id`; experiment outputs can never
+    leak into later treatment cells. Set `require_historical_candidates=False`
+    only for isolated harness tests that are not measuring retrieval lift.
 
     Returns a flat list of `TrialRecord`s (rows). Use any pandas/SQL flow
     to aggregate; the harness itself produces no statistics.
@@ -582,9 +701,35 @@ def run_multi_trial(
 
     from liquid_org.orgs.schema import org_graphs
 
+    plan = build_trial_plan(
+        tasks, trials_per_cell=trials_per_cell, master_seed=master_seed
+    )
+    destinations = [
+        repos_dir / f"{cell.task.key}-{cell.mode}-{cell.trial_index}"
+        for cell in plan
+    ]
+    existing = [path for path in destinations if path.exists()]
+    if existing:
+        raise RuntimeError(
+            f"trial repo already exists at {existing[0]}; clear repos_dir first"
+        )
+
+    if require_historical_candidates:
+        frozen_candidate_ids = _freeze_warmup_candidate_ids(
+            engine,
+            warmup_corpus_id=warmup_corpus_id or "",
+        )
+        if not frozen_candidate_ids:
+            raise ValueError(
+                "retrieval experiment requires a non-empty, finite-scored "
+                f"warmup corpus {warmup_corpus_id!r}"
+            )
+    else:
+        frozen_candidate_ids = frozenset()
+
     records: list[TrialRecord] = []
     repos_dir.mkdir(parents=True, exist_ok=True)
-    total_cells = len(tasks) * 2 * trials_per_cell
+    total_cells = len(plan)
     cell_index = 0
     consecutive_infra_failures = 0
     last_infra_class: str | None = None
@@ -593,16 +738,21 @@ def run_multi_trial(
     # application). Drives the rate-aware backoff; reset on first success.
     consecutive_cell_errors = 0
 
-    for task in tasks:
-        for mode in ("on", "off"):
-            for trial_idx in range(trials_per_cell):
+    # Three levels retain the existing safety/backoff cell body while making
+    # the explicit plan's adjacent pairs visible: batches -> pairs -> cells.
+    batch_size = max(2, 2 * trials_per_cell)
+    plan_batches = [
+        plan[start : start + batch_size]
+        for start in range(0, len(plan), batch_size)
+    ]
+    for batch in plan_batches:
+        for pair_start in range(0, len(batch), 2):
+            for cell in batch[pair_start : pair_start + 2]:
+                task = cell.task
+                mode = cell.mode
+                trial_idx = cell.trial_index
                 cell_index += 1
                 repo = repos_dir / f"{task.key}-{mode}-{trial_idx}"
-                if repo.exists():
-                    # Conservative: never silently overwrite.
-                    raise RuntimeError(
-                        f"trial repo already exists at {repo}; clear repos_dir first"
-                    )
                 task.bootstrap(repo)
 
                 t0 = time.time()
@@ -630,6 +780,23 @@ def run_multi_trial(
                         judge_client=judge_client,
                         judge_enabled=judge_enabled,
                         retrieval_enabled=(mode == "on"),
+                        random_baseline=(mode == "off"),
+                        # Both arms get a per-cell seed: OFF uses it for
+                        # topology/member sampling; ON uses it for the mature
+                        # Thompson exploration pick inside the frozen corpus.
+                        random_seed=cell.trial_seed,
+                        trial_metadata={
+                            "master_seed": master_seed,
+                            "trial_seed": cell.trial_seed,
+                            "execution_index": cell.execution_index,
+                            "task_key": task.key,
+                            "mode": mode,
+                            "trial_index": trial_idx,
+                            "warmup_corpus_id": warmup_corpus_id,
+                            "frozen_candidate_count": len(frozen_candidate_ids),
+                            "frozen_candidate_ids": sorted(frozen_candidate_ids),
+                        },
+                        candidate_graph_ids=frozen_candidate_ids,
                     )
                 except Exception as e:
                     duration = time.time() - t0
@@ -668,6 +835,10 @@ def run_multi_trial(
                             # record (the short `error_class` tag is the
                             # width-limited table column).
                             error_detail=err_detail,
+                            master_seed=master_seed,
+                            trial_seed=cell.trial_seed,
+                            execution_index=cell.execution_index,
+                            warmup_corpus_id=warmup_corpus_id,
                         )
                     )
                     # Infra circuit-breaker: N in a row kills the run loudly
@@ -773,6 +944,10 @@ def run_multi_trial(
                         + (result.llm_output_tokens or 0)
                     ),
                     llm_usd=result.llm_usd,
+                    master_seed=master_seed,
+                    trial_seed=cell.trial_seed,
+                    execution_index=cell.execution_index,
+                    warmup_corpus_id=warmup_corpus_id,
                 )
                 records.append(rec)
                 if progress is not None:

@@ -394,7 +394,11 @@ def test_report_prints_fine_grained_lift_section(monkeypatch, capsys):
     monkeypatch.setattr(
         module, "run_multi_trial", lambda *_a, **_kw: _ceiling_records()
     )
-    monkeypatch.setattr(sys, "argv", ["run_multi_trial", "1"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["run_multi_trial", "1", "--warmup-corpus-id", "warm-test"],
+    )
 
     module.main()
     out = capsys.readouterr().out
@@ -479,6 +483,7 @@ def test_trial_record_carries_real_exception_text_not_other(tmp_path: Path):
             max_consecutive_infra_errors=99,
             # Backoff disabled (threshold above cell count) for this test.
             backoff_after=99,
+            require_historical_candidates=False,
         )
     finally:
         undo()
@@ -531,6 +536,7 @@ def test_k_consecutive_errors_trigger_backoff_with_growing_delays(tmp_path: Path
             backoff_base_s=5.0,
             backoff_cap_s=60.0,
             sleep=sleeps.append,
+            require_historical_candidates=False,
         )
     finally:
         undo()
@@ -580,6 +586,7 @@ def test_backoff_resets_on_success(tmp_path: Path):
             max_consecutive_infra_errors=99,
             backoff_after=3,
             sleep=sleeps.append,
+            require_historical_candidates=False,
         )
     finally:
         undo()

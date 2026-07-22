@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 
 import sqlalchemy as sa
 
-from liquid_org.orchestrator import compose_and_run
+from liquid_org.orchestrator import _assign_members, _fetch_candidates, compose_and_run
+from liquid_org.orgs.seeds import HUB_AND_SPOKE
 from liquid_org.orgs.schema import org_edges, org_graphs, org_nodes
 from liquid_org.store.db import create_all, make_engine
 from liquid_org.talents.seeds import SEED_TALENTS, seed_talents_into
@@ -682,6 +683,137 @@ def test_seed_talents_into_is_idempotent():
     engine = _seeded_engine()
     second = seed_talents_into(engine)
     assert second == 0
+
+
+def test_random_baseline_is_seeded_unique_and_persists_artifact_provenance(
+    monkeypatch,
+):
+    engine = _seeded_engine()
+    factory, _ = _factory_with_canned({})
+    captured: dict = {}
+
+    def capture_artifact(graph_id, *, signature, runtime_config, messages, members):
+        captured.update(
+            graph_id=graph_id,
+            runtime_config=runtime_config,
+            signature=signature,
+            messages=messages,
+            members=members,
+        )
+
+    import liquid_org.orchestrator as orch
+
+    monkeypatch.setattr(orch, "write_compose_artifacts", capture_artifact)
+    graph_id, _, _ = compose_and_run(
+        "x",
+        engine=engine,
+        llm_factory=factory,
+        signature_client=RecordingLLM(_signature_response("one-shot")),
+        retrieval_enabled=False,
+        random_baseline=True,
+        random_seed=17,
+        trial_metadata={"execution_index": 3, "warmup_corpus_id": "warm-a"},
+    )
+
+    with engine.connect() as conn:
+        graph = conn.execute(
+            sa.select(org_graphs).where(org_graphs.c.id == graph_id)
+        ).one()
+        nodes = conn.execute(
+            sa.select(org_nodes.c.node_label, org_nodes.c.talent_id)
+            .where(org_nodes.c.graph_id == graph_id)
+            .order_by(org_nodes.c.ordinal)
+        ).all()
+
+    assert graph.runtime_config["topology"] in {"linear", "hub-and-spoke"}
+    assert len({node.talent_id for node in nodes}) == len(nodes)
+    expected = {
+        "selection": "random-baseline",
+        "random_seed": 17,
+        "trial": {"execution_index": 3, "warmup_corpus_id": "warm-a"},
+    }
+    assert graph.runtime_config["composition"] == expected
+    assert captured["runtime_config"]["composition"] == expected
+
+
+def test_random_baseline_requires_disabled_retrieval_and_seed():
+    engine = _seeded_engine()
+    factory, _ = _factory_with_canned({})
+    base = {
+        "engine": engine,
+        "llm_factory": factory,
+        "signature_client": RecordingLLM(_signature_response("one-shot")),
+        "random_baseline": True,
+    }
+    import pytest
+
+    with pytest.raises(ValueError, match="retrieval_enabled=False"):
+        compose_and_run("x", **base)
+    base["retrieval_enabled"] = False
+    with pytest.raises(ValueError, match="random_seed"):
+        compose_and_run("x", **base)
+
+
+def test_direct_warmup_run_marks_db_and_compose_artifact(monkeypatch):
+    engine = _seeded_engine()
+    factory, _ = _factory_with_canned({})
+    artifact_runtime: dict = {}
+
+    def capture_artifact(graph_id, *, signature, runtime_config, messages, members):
+        artifact_runtime.update(runtime_config)
+
+    import liquid_org.orchestrator as orch
+
+    monkeypatch.setattr(orch, "write_compose_artifacts", capture_artifact)
+    graph_id, _, _ = compose_and_run(
+        "provision warmup",
+        engine=engine,
+        llm_factory=factory,
+        signature_client=RecordingLLM(_signature_response("one-shot")),
+        retrieval_enabled=False,
+        warmup_corpus_id="warm-a",
+    )
+    with engine.connect() as conn:
+        runtime_config = conn.execute(
+            sa.select(org_graphs.c.runtime_config).where(org_graphs.c.id == graph_id)
+        ).scalar_one()
+
+    expected = {"role": "warmup", "id": "warm-a"}
+    assert runtime_config["composition"]["corpus"] == expected
+    assert artifact_runtime["composition"]["corpus"] == expected
+    assert runtime_config["composition"]["trial"] == {}
+
+
+def test_seeded_member_assignment_is_independent_of_pool_order():
+    import random
+
+    forward = _assign_members(HUB_AND_SPOKE, list(SEED_TALENTS), rng=random.Random(31))
+    reverse = _assign_members(
+        HUB_AND_SPOKE, list(reversed(SEED_TALENTS)), rng=random.Random(31)
+    )
+    assert forward == reverse
+
+
+def test_frozen_candidate_ids_bound_the_existing_retrieval_cascade():
+    engine = _seeded_engine()
+    members = {
+        "reader": "t-code-reader",
+        "proposer": "t-refactor-proposer",
+        "runner": "t-test-runner",
+        "auditor": "t-lint-auditor",
+    }
+    _insert_completed_graph(engine, "g-warmup", "linear", members)
+    frozen = frozenset({"g-warmup"})
+    _insert_completed_graph(engine, "g-experiment", "linear", members)
+
+    assert {
+        candidate.graph_id
+        for candidate in _fetch_candidates(
+            engine,
+            candidate_graph_ids=frozen,
+        )
+    } == {"g-warmup"}
+    assert _fetch_candidates(engine, candidate_graph_ids=frozenset()) == []
 
 
 def test_default_llm_factory_reuses_caller_for_same_chain():

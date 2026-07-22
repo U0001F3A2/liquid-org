@@ -14,7 +14,7 @@ from liquid_org.dogfood import run_one_dogfood_task
 from liquid_org.orgs.schema import org_graphs
 from liquid_org.store.db import create_all, make_engine
 from liquid_org.talents.schema import talents
-from liquid_org.talents.seeds import seed_talents_into
+from liquid_org.talents.seeds import SEED_TALENTS, seed_talents_into
 
 
 @dataclass
@@ -233,7 +233,12 @@ def test_multi_trial_harness_runs_every_cell(tmp_path: Path):
         ```
         """
     )
-    factory, _ = _canned_factory({"refactor-proposer": proposer_diff})
+    factory, _ = _canned_factory(
+        {
+            talent["id"].removeprefix("t-"): proposer_diff
+            for talent in SEED_TALENTS
+        }
+    )
     sig_response = _signature_response()  # one-shot -> LINEAR
 
     # Wrap factory to also handle signature + matcher (signature_client/matcher_client
@@ -314,6 +319,7 @@ def test_multi_trial_harness_runs_every_cell(tmp_path: Path):
             repos_dir=tmp_path / "trials",
             trials_per_cell=2,
             llm_factory=factory,
+            require_historical_candidates=False,
         )
     finally:
         orch_mod.extract_signature = orig_extract
@@ -324,7 +330,15 @@ def test_multi_trial_harness_runs_every_cell(tmp_path: Path):
     modes = {r.mode for r in records}
     assert modes == {"on", "off"}
     assert all(r.task_key == "spaces" for r in records)
-    assert all(r.topology_used == "linear" for r in records)
+    assert {r.topology_used for r in records} <= {"linear", "hub-and-spoke"}
+    assert {r.execution_index for r in records} == set(range(4))
+    for index in range(0, len(records), 2):
+        left, right = records[index : index + 2]
+        assert (left.task_key, left.trial_index) == (
+            right.task_key,
+            right.trial_index,
+        )
+        assert {left.mode, right.mode} == {"on", "off"}
 
     summary = cell_summary(records)
     assert "spaces" in summary
@@ -333,6 +347,226 @@ def test_multi_trial_harness_runs_every_cell(tmp_path: Path):
         assert summary["spaces"][mode]["n"] == 2
         assert summary["spaces"][mode]["apply_rate"] == 1.0
         assert summary["spaces"][mode]["mean_raw_composite"] == 1.0
+
+
+def test_trial_plan_is_seeded_and_keeps_pairs_adjacent():
+    from liquid_org.dogfood import DogfoodTask, build_trial_plan
+
+    tasks = [
+        DogfoodTask("a", "a", lambda _: None),
+        DogfoodTask("b", "b", lambda _: None),
+    ]
+    first = build_trial_plan(tasks, trials_per_cell=3, master_seed=19)
+    second = build_trial_plan(tasks, trials_per_cell=3, master_seed=19)
+
+    assert first == second
+    assert len({cell.trial_seed for cell in first}) == len(first)
+    assert {cell.execution_index for cell in first} == set(range(len(first)))
+    for index in range(0, len(first), 2):
+        left, right = first[index : index + 2]
+        assert (left.task.key, left.trial_index) == (
+            right.task.key,
+            right.trial_index,
+        )
+        assert {left.mode, right.mode} == {"on", "off"}
+
+
+def test_warmup_freeze_admits_only_exact_quality_passing_corpus_with_finite_score():
+    from liquid_org.dogfood import _freeze_warmup_candidate_ids
+
+    engine = _seeded_engine()
+    rows = [
+        ("g-good-int", "warm-a", 1, 1.0),
+        ("g-good-float", "warm-a", 0.25, 1.0),
+        ("g-wrong-corpus", "warm-b", 1.0, 1.0),
+        ("g-bool", "warm-a", True, 1.0),
+        ("g-nan", "warm-a", float("nan"), 1.0),
+        ("g-inf", "warm-a", float("inf"), 1.0),
+        ("g-neg-inf", "warm-a", float("-inf"), 1.0),
+        ("g-string", "warm-a", "1.0", 1.0),
+        ("g-none", "warm-a", None, 1.0),
+        ("g-low-quality", "warm-a", 1.0, 0.5),
+        ("g-ungraded", "warm-a", 1.0, None),
+    ]
+    with engine.begin() as conn:
+        for graph_id, corpus_id, score, raw_score in rows:
+            conn.execute(
+                org_graphs.insert().values(
+                    id=graph_id,
+                    task_signature_v2={},
+                    runtime_config={
+                        "composition": {
+                            "corpus": {"role": "warmup", "id": corpus_id}
+                        }
+                    },
+                    outcome_metrics_normalized={"composite": score},
+                    raw_outcome=(
+                        {"axes": {"composite": raw_score}}
+                        if raw_score is not None
+                        else None
+                    ),
+                )
+            )
+
+    assert _freeze_warmup_candidate_ids(
+        engine, warmup_corpus_id="warm-a"
+    ) == frozenset({"g-good-int", "g-good-float"})
+
+
+def test_multi_trial_requires_explicit_nonempty_warmup_corpus(tmp_path: Path):
+    from liquid_org.dogfood import DogfoodTask, run_multi_trial
+    import pytest
+
+    task = DogfoodTask("empty", "x", lambda path: path.mkdir())
+    with pytest.raises(ValueError, match="explicit warmup_corpus_id"):
+        run_multi_trial(
+            [task],
+            engine=_seeded_engine(),
+            repos_dir=tmp_path / "missing-id",
+            trials_per_cell=1,
+        )
+    with pytest.raises(ValueError, match="non-empty, finite-scored warmup corpus"):
+        run_multi_trial(
+            [task],
+            engine=_seeded_engine(),
+            repos_dir=tmp_path / "empty-corpus",
+            trials_per_cell=1,
+            warmup_corpus_id="warm-a",
+        )
+
+
+def test_multi_trial_freezes_allowlist_before_first_cell(monkeypatch, tmp_path: Path):
+    import liquid_org.dogfood as dogfood
+
+    engine = _seeded_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            org_graphs.insert().values(
+                id="g-warmup",
+                task_signature_v2={},
+                runtime_config={
+                    "composition": {
+                        "corpus": {"role": "warmup", "id": "warm-a"}
+                    }
+                },
+                outcome_metrics_normalized={"composite": 1.0},
+                raw_outcome={"axes": {"composite": 1.0}},
+            )
+        )
+
+    seen: list[frozenset[str]] = []
+
+    def capture_cell(*args, **kwargs):
+        seen.append(kwargs["candidate_graph_ids"])
+        assert kwargs.get("warmup_corpus_id") is None
+        if len(seen) == 1:
+            # A valid warmup-stamped graph appearing after the snapshot must
+            # not enter the second arm's retrieval corpus.
+            with engine.begin() as conn:
+                conn.execute(
+                    org_graphs.insert().values(
+                        id="g-late-warmup",
+                        task_signature_v2={},
+                        runtime_config={
+                            "composition": {
+                                "corpus": {"role": "warmup", "id": "warm-a"}
+                            }
+                        },
+                        outcome_metrics_normalized={"composite": 1.0},
+                        raw_outcome={"axes": {"composite": 1.0}},
+                    )
+                )
+        raise ValueError("stop before LLM execution")
+
+    monkeypatch.setattr(dogfood, "run_one_dogfood_task", capture_cell)
+    task = dogfood.DogfoodTask("x", "x", lambda path: path.mkdir())
+    records = dogfood.run_multi_trial(
+        [task],
+        engine=engine,
+        repos_dir=tmp_path / "trials",
+        trials_per_cell=1,
+        warmup_corpus_id="warm-a",
+        max_consecutive_infra_errors=99,
+        backoff_after=99,
+    )
+
+    assert len(records) == 2
+    assert seen == [frozenset({"g-warmup"}), frozenset({"g-warmup"})]
+
+
+def test_random_baseline_extracts_diff_from_proposer_slot(tmp_path: Path):
+    repo = tmp_path / "repo"
+    _bootstrap_repo(repo)
+    proposer_diff = dedent(
+        """\
+        ```diff
+        --- a/math_pkg.py
+        +++ b/math_pkg.py
+        @@ -1,2 +1,2 @@
+         def add(x, y):
+        -    return x+y
+        +    return x + y
+        ```
+        """
+    )
+    # Seed 17 deterministically assigns t-fundamentals-analyst to the HUB
+    # proposer slot. The historical proposer talent emits no patch, proving
+    # extraction follows node_label rather than talent identity.
+    factory, _ = _canned_factory(
+        {
+            "fundamentals-analyst": proposer_diff,
+            "refactor-proposer": "no patch from the historical proposer talent",
+        }
+    )
+    result = run_one_dogfood_task(
+        "Reformat add()",
+        repo,
+        engine=_seeded_engine(),
+        llm_factory=factory,
+        signature_client=CannedLLM(_signature_response()),
+        retrieval_enabled=False,
+        random_baseline=True,
+        random_seed=17,
+    )
+
+    assert result.proposer_emitted_diff is True
+    assert result.apply_ok is True
+    assert (repo / "math_pkg.py").read_text().endswith("return x + y\n")
+
+
+def test_run_one_can_provision_a_graded_warmup_graph(tmp_path: Path):
+    from liquid_org.dogfood import _freeze_warmup_candidate_ids
+
+    repo = tmp_path / "repo"
+    _bootstrap_repo(repo)
+    proposer_diff = dedent(
+        """\
+        ```diff
+        --- a/math_pkg.py
+        +++ b/math_pkg.py
+        @@ -1,2 +1,2 @@
+         def add(x, y):
+        -    return x+y
+        +    return x + y
+        ```
+        """
+    )
+    factory, _ = _canned_factory({"refactor-proposer": proposer_diff})
+    engine = _seeded_engine()
+    result = run_one_dogfood_task(
+        "Provision a scored warmup",
+        repo,
+        engine=engine,
+        llm_factory=factory,
+        signature_client=CannedLLM(_signature_response()),
+        retrieval_enabled=False,
+        warmup_corpus_id="warm-a",
+    )
+
+    assert result.apply_ok is True
+    assert _freeze_warmup_candidate_ids(
+        engine, warmup_corpus_id="warm-a"
+    ) == frozenset({result.graph_id})
 
 
 def test_multi_trial_isolates_per_trial_crashes(tmp_path: Path):
@@ -393,6 +627,7 @@ def test_multi_trial_isolates_per_trial_crashes(tmp_path: Path):
             repos_dir=tmp_path / "trials",
             trials_per_cell=2,
             llm_factory=crashing_factory,
+            require_historical_candidates=False,
         )
     finally:
         orch_mod.extract_signature = orig_extract
@@ -424,7 +659,11 @@ def test_multi_trial_refuses_to_overwrite_existing_repo(tmp_path: Path):
 
     with _pytest.raises(RuntimeError, match="already exists"):
         run_multi_trial(
-            [task], engine=engine, repos_dir=repos_dir, trials_per_cell=1
+            [task],
+            engine=engine,
+            repos_dir=repos_dir,
+            trials_per_cell=1,
+            require_historical_candidates=False,
         )
 
 
@@ -619,6 +858,7 @@ def test_auth_error_tags_trial_with_error_class_auth(tmp_path: Path):
             llm_factory=auth_failing_factory,
             # bump the breaker so this test exercises tagging only
             max_consecutive_infra_errors=99,
+            require_historical_candidates=False,
         )
     finally:
         undo()
@@ -677,6 +917,7 @@ def test_n_consecutive_infra_errors_aborts_with_loud_exception(tmp_path: Path):
                 trials_per_cell=3,
                 llm_factory=always_auth_fails_factory,
                 max_consecutive_infra_errors=3,
+                require_historical_candidates=False,
             )
     finally:
         undo()
@@ -712,6 +953,8 @@ def test_non_infra_crash_does_not_trip_consecutive_breaker(tmp_path: Path):
             trials_per_cell=3,
             llm_factory=always_value_error_factory,
             max_consecutive_infra_errors=3,
+            require_historical_candidates=False,
+            backoff_after=99,
         )
     finally:
         undo()
