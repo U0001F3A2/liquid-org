@@ -22,7 +22,7 @@ class RecordingLLM:
     canned: str
     prompts: list[str] = field(default_factory=list)
 
-    def __call__(self, prompt: str, *, max_tokens: int = 2048) -> str:
+    def __call__(self, prompt: str, *, max_tokens: int = 2048, **kwargs) -> str:
         self.prompts.append(prompt)
         return self.canned
 
@@ -97,6 +97,65 @@ def test_each_node_sees_prior_outputs_in_its_prompt():
     # The reader's prompt has no prior outputs.
     reader_caller = callers[members["reader"]["id"]]
     assert "(none)" in reader_caller.prompts[0]
+
+
+def test_parent_trace_appears_in_every_talent_prompt():
+    """v0.4: when retrieval matches a parent, all 4 LINEAR talents must see
+    the trace excerpt — that's the mechanism gap from v0.3.2 (matcher saw
+    traces, executor was blind)."""
+    members = _members_for(LINEAR)
+    canned = {label: f"{label.upper()}_OUT" for label in members}
+    callers = _callers_for(members, canned)
+    app = compile_linear_org(LINEAR, members, callers)
+
+    trace = "PARENT_TEAM_DID_X_AND_FAILED_AT_Y"
+    app.invoke(make_initial_state("Refactor module", parent_trace=trace))
+
+    for label, talent in members.items():
+        prompts = callers[talent["id"]].prompts
+        assert len(prompts) == 1, f"{label} should run exactly once"
+        assert trace in prompts[0], f"{label} prompt missing parent_trace"
+        assert "PRIOR TEAM TRACE" in prompts[0], f"{label} missing section header"
+
+
+def test_empty_parent_trace_omits_section_entirely():
+    """OFF mode + ON-no-match: prompts must not gain an empty PRIOR TEAM
+    TRACE section (regression-safety vs v0.3 prompts)."""
+    members = _members_for(LINEAR)
+    canned = {label: f"{label.upper()}_OUT" for label in members}
+    callers = _callers_for(members, canned)
+    app = compile_linear_org(LINEAR, members, callers)
+
+    app.invoke(make_initial_state("Refactor module"))  # default parent_trace=""
+
+    for label, talent in members.items():
+        prompts = callers[talent["id"]].prompts
+        assert "PRIOR TEAM TRACE" not in prompts[0], (
+            f"{label} prompt gained an empty TRACE section"
+        )
+
+
+def test_scope_anchor_in_every_worker_prompt():
+    """v1.6 follow-up A: every worker talent's prompt must carry the SCOPE
+    anchor, so a tool-using talent stays on the composed task (does not lint
+    the whole repo, does not stop to ask 'which file?'). Asserts the literal
+    `_SCOPE_ANCHOR` is wired into each prompt — not a paraphrase that could
+    drift from what talents actually receive."""
+    from liquid_org.runtime.compiler import _SCOPE_ANCHOR
+
+    members = _members_for(LINEAR)
+    canned = {label: f"{label.upper()}_OUT" for label in members}
+    callers = _callers_for(members, canned)
+    app = compile_linear_org(LINEAR, members, callers)
+
+    app.invoke(make_initial_state("Refactor auth/login.py::login"))
+
+    for label, talent in members.items():
+        prompt = callers[talent["id"]].prompts[0]
+        assert _SCOPE_ANCHOR in prompt, f"{label} prompt missing SCOPE anchor"
+        # The no-question, no-broadening intent must reach the talent verbatim.
+        assert "runs unattended" in prompt
+        assert "do not broaden" in prompt.lower()
 
 
 def test_compile_rejects_non_linear_topology():

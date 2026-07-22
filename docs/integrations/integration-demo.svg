@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1025" height="634" viewBox="0 0 1025 634" font-family='"SFMono-Regular", "JetBrains Mono", "DejaVu Sans Mono", "Menlo", "Consolas", monospace' font-size="15">
+<rect width="1025" height="634" rx="10" fill="#21252b"/>
+<rect width="1025" height="34" rx="10" fill="#2c313a"/>
+<rect y="22" width="1025" height="12" fill="#2c313a"/>
+<circle cx="20" cy="17" r="6" fill="#e06c75"/>
+<circle cx="40" cy="17" r="6" fill="#e5c07b"/>
+<circle cx="60" cy="17" r="6" fill="#98c379"/>
+<text x="512.5" y="22" fill="#828a99" text-anchor="middle" font-size="13">liquid-org integrations</text>
+<text x="22.0" y="74.5" fill="#ffffff" font-weight="700" xml:space="preserve">  liquid-org integrations</text>
+<text x="247.0" y="74.5" fill="#5c6370" xml:space="preserve"> — one plan, any framework</text>
+<text x="40.0" y="97.0" fill="#5c6370" xml:space="preserve">universal pattern:</text>
+<text x="211.0" y="97.0" fill="#98c379" xml:space="preserve">plan</text>
+<text x="247.0" y="97.0" fill="#abb2bf" xml:space="preserve"> → agent per step, wired per edges → </text>
+<text x="580.0" y="97.0" fill="#98c379" xml:space="preserve">record</text>
+<text x="22.0" y="142.0" fill="#98c379" xml:space="preserve"># 1) liquid-org plan</text>
+<text x="202.0" y="142.0" fill="#5c6370" xml:space="preserve">  (model-free, no API key)</text>
+<text x="22.0" y="164.5" fill="#abb2bf" xml:space="preserve">  task       </text>
+<text x="139.0" y="164.5" fill="#abb2bf" opacity="0.62" xml:space="preserve">&quot;Add retry with exponential backoff to the HTTP client …&quot;</text>
+<text x="22.0" y="187.0" fill="#abb2bf" xml:space="preserve">  topology   </text>
+<text x="139.0" y="187.0" fill="#e5c07b" xml:space="preserve">linear</text>
+<text x="220.0" y="187.0" fill="#5c6370" xml:space="preserve">4 talents</text>
+<text x="40.0" y="209.5" fill="#98c379" xml:space="preserve">reused_from</text>
+<text x="148.0" y="209.5" fill="#c678dd" xml:space="preserve">g-a9e4c602b2df</text>
+<text x="301.0" y="209.5" fill="#5c6370" xml:space="preserve">← proven team re-used (learning)</text>
+<text x="22.0" y="254.5" fill="#98c379" xml:space="preserve"># 2a) any framework — the adapter</text>
+<text x="319.0" y="254.5" fill="#5c6370" xml:space="preserve">  (examples/orgplan_to_any_framework.py)</text>
+<text x="22.0" y="277.0" fill="#abb2bf" xml:space="preserve">  spawn_agent(</text>
+<text x="148.0" y="277.0" fill="#56b6c2" xml:space="preserve">code-reader       </text>
+<text x="319.0" y="277.0" fill="#5c6370" xml:space="preserve">persona=</text>
+<text x="391.0" y="277.0" fill="#abb2bf" xml:space="preserve">t-code-reader)</text>
+<text x="22.0" y="299.5" fill="#abb2bf" xml:space="preserve">  spawn_agent(</text>
+<text x="148.0" y="299.5" fill="#56b6c2" xml:space="preserve">refactor-proposer </text>
+<text x="319.0" y="299.5" fill="#5c6370" xml:space="preserve">persona=</text>
+<text x="391.0" y="299.5" fill="#abb2bf" xml:space="preserve">t-refactor-proposer)</text>
+<text x="22.0" y="322.0" fill="#abb2bf" xml:space="preserve">  spawn_agent(</text>
+<text x="148.0" y="322.0" fill="#56b6c2" xml:space="preserve">test-runner       </text>
+<text x="319.0" y="322.0" fill="#5c6370" xml:space="preserve">persona=</text>
+<text x="391.0" y="322.0" fill="#abb2bf" xml:space="preserve">t-test-runner)</text>
+<text x="22.0" y="344.5" fill="#abb2bf" xml:space="preserve">  spawn_agent(</text>
+<text x="148.0" y="344.5" fill="#56b6c2" xml:space="preserve">lint-auditor      </text>
+<text x="319.0" y="344.5" fill="#5c6370" xml:space="preserve">persona=</text>
+<text x="391.0" y="344.5" fill="#abb2bf" xml:space="preserve">t-lint-auditor)</text>
+<text x="22.0" y="367.0" fill="#abb2bf" xml:space="preserve">    wire_handoff(reader </text>
+<text x="238.0" y="367.0" fill="#5c6370" xml:space="preserve">—handoff→</text>
+<text x="319.0" y="367.0" fill="#abb2bf" xml:space="preserve"> proposer)</text>
+<text x="22.0" y="389.5" fill="#abb2bf" xml:space="preserve">    wire_handoff(proposer </text>
+<text x="256.0" y="389.5" fill="#5c6370" xml:space="preserve">—handoff→</text>
+<text x="337.0" y="389.5" fill="#abb2bf" xml:space="preserve"> runner)</text>
+<text x="22.0" y="412.0" fill="#abb2bf" xml:space="preserve">    wire_handoff(runner </text>
+<text x="238.0" y="412.0" fill="#5c6370" xml:space="preserve">—handoff→</text>
+<text x="319.0" y="412.0" fill="#abb2bf" xml:space="preserve"> auditor)</text>
+<text x="22.0" y="457.0" fill="#98c379" xml:space="preserve"># 2b) LangGraph — real StateGraph</text>
+<text x="319.0" y="457.0" fill="#5c6370" xml:space="preserve">  (examples/orgplan_to_langgraph.py)</text>
+<text x="40.0" y="479.5" fill="#5c6370" xml:space="preserve">StateGraph: 4 nodes, 5 edges → compiled ✓</text>
+<text x="22.0" y="502.0" fill="#abb2bf" xml:space="preserve">  exec order  </text>
+<text x="148.0" y="502.0" fill="#ffffff" xml:space="preserve">reader(code-reader) → proposer(refactor-proposer) → runner(test-runner) → auditor(lint-auditor)</text>
+<text x="22.0" y="547.0" fill="#98c379" xml:space="preserve"># 3) liquid-org record</text>
+<text x="220.0" y="547.0" fill="#5c6370" xml:space="preserve">  &lt;graph_id&gt; --ruff-ok --pytest-ok → pool learns</text>
+<text x="40.0" y="569.5" fill="#5c6370" xml:space="preserve">same pattern: CrewAI · AutoGen · OpenAI Agents SDK · Claude Code skill</text>
+</svg>

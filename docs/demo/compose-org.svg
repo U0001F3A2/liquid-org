@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="674" height="657" viewBox="0 0 674 657" font-family='"SFMono-Regular", "JetBrains Mono", "DejaVu Sans Mono", "Menlo", "Consolas", monospace' font-size="15">
+<rect width="674" height="657" rx="10" fill="#21252b"/>
+<rect width="674" height="34" rx="10" fill="#2c313a"/>
+<rect y="22" width="674" height="12" fill="#2c313a"/>
+<circle cx="20" cy="17" r="6" fill="#e06c75"/>
+<circle cx="40" cy="17" r="6" fill="#e5c07b"/>
+<circle cx="60" cy="17" r="6" fill="#98c379"/>
+<text x="337.0" y="22" fill="#828a99" text-anchor="middle" font-size="13">compose-org · liquid-org</text>
+<text x="22.0" y="74.5" fill="#ffffff" font-weight="700" xml:space="preserve">  compose-org</text>
+<text x="139.0" y="74.5" fill="#5c6370" xml:space="preserve"> — agent teams as evolving, retrievable data</text>
+<text x="22.0" y="119.5" fill="#98c379" xml:space="preserve">$ liquid-org plan </text>
+<text x="184.0" y="119.5" fill="#abb2bf" opacity="0.62" xml:space="preserve">&quot;Extract a shared validation helper from three</text>
+<text x="22.0" y="142.0" fill="#abb2bf" opacity="0.62" xml:space="preserve">                   near-duplicate validators …&quot;</text>
+<text x="40.0" y="187.0" fill="#5c6370" xml:space="preserve">task signature</text>
+<text x="22.0" y="209.5" fill="#abb2bf" xml:space="preserve">    decision_depth   </text>
+<text x="211.0" y="209.5" fill="#56b6c2" xml:space="preserve">multi-step</text>
+<text x="22.0" y="232.0" fill="#abb2bf" xml:space="preserve">    output_modality  </text>
+<text x="211.0" y="232.0" fill="#56b6c2" xml:space="preserve">code-patch</text>
+<text x="22.0" y="277.0" fill="#5c6370" xml:space="preserve">──────────────────────────────────────────────────────────────────────</text>
+<text x="40.0" y="299.5" fill="#abb2bf" font-weight="700" xml:space="preserve">A · fresh assembly</text>
+<text x="202.0" y="299.5" fill="#5c6370" xml:space="preserve">  (--no-reuse — no memory)</text>
+<text x="22.0" y="322.0" fill="#abb2bf" xml:space="preserve">    topology   </text>
+<text x="157.0" y="322.0" fill="#e5c07b" xml:space="preserve">hub-and-spoke</text>
+<text x="301.0" y="322.0" fill="#5c6370" xml:space="preserve">5 talents</text>
+<text x="22.0" y="344.5" fill="#abb2bf" xml:space="preserve">    planner · auditor · proposer · reader · runner</text>
+<text x="40.0" y="389.5" fill="#abb2bf" font-weight="700" xml:space="preserve">B · with the evolved pool</text>
+<text x="265.0" y="389.5" fill="#5c6370" xml:space="preserve">  (165 graded orgs of 170)</text>
+<text x="58.0" y="412.0" fill="#98c379" xml:space="preserve">✓ retrieved a proven org</text>
+<text x="301.0" y="412.0" fill="#5c6370" xml:space="preserve">reused_from</text>
+<text x="409.0" y="412.0" fill="#c678dd" xml:space="preserve">g-9ad4cc7521bd</text>
+<text x="22.0" y="434.5" fill="#abb2bf" xml:space="preserve">    topology   </text>
+<text x="157.0" y="434.5" fill="#e5c07b" xml:space="preserve">linear</text>
+<text x="238.0" y="434.5" fill="#5c6370" xml:space="preserve">4 talents</text>
+<text x="346.0" y="434.5" fill="#5c6370" xml:space="preserve">← leaner team that scored well</text>
+<text x="22.0" y="457.0" fill="#abb2bf" xml:space="preserve">    reader → proposer → runner → auditor</text>
+<text x="22.0" y="479.5" fill="#5c6370" xml:space="preserve">──────────────────────────────────────────────────────────────────────</text>
+<text x="40.0" y="524.5" fill="#ffffff" xml:space="preserve">you (Claude) run the org as INDEPENDENT subagents — one per talent —</text>
+<text x="40.0" y="547.0" fill="#ffffff" xml:space="preserve">then grade + record the result, so the pool keeps learning.</text>
+<text x="40.0" y="592.0" fill="#98c379" xml:space="preserve">no model call</text>
+<text x="157.0" y="592.0" fill="#5c6370" xml:space="preserve"> · </text>
+<text x="184.0" y="592.0" fill="#98c379" xml:space="preserve">no API key</text>
+<text x="274.0" y="592.0" fill="#5c6370" xml:space="preserve"> · </text>
+<text x="301.0" y="592.0" fill="#98c379" xml:space="preserve">deterministic</text>
+</svg>

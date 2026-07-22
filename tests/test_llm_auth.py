@@ -29,6 +29,13 @@ def test_raises_when_no_credentials(monkeypatch):
         AnthropicCaller()
 
 
+def test_raises_when_only_template_placeholder(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "sk-ant-oat01-REPLACE_ME")
+    with pytest.raises(RuntimeError, match="Ignored placeholder"):
+        AnthropicCaller()
+
+
 def test_accepts_api_key(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api-fake")

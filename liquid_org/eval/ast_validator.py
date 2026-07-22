@@ -55,8 +55,35 @@ def validate_refactor(
     *,
     target_functions: list[str] | None = None,
 ) -> dict[str, dict]:
-    before_tree = ast.parse(before_src)
-    after_tree = ast.parse(after_src)
+    # If the proposer's patch landed but produced invalid Python, parsing
+    # `after_src` raises SyntaxError. That's a real refactor failure — every
+    # target function in `before` should be reported as not-preserved, not
+    # propagated as an unhandled exception that kills a dogfood run.
+    try:
+        before_tree = ast.parse(before_src)
+    except SyntaxError:
+        # If `before` itself doesn't parse, we can't extract any targets;
+        # report nothing rather than guess. This only happens if the test
+        # setup is broken (the bootstrap source is always valid Python).
+        return {}
+    try:
+        after_tree = ast.parse(after_src)
+    except SyntaxError as e:
+        before_funcs = _top_level_funcs(before_tree)
+        targets = target_functions or list(before_funcs.keys())
+        return {
+            name: asdict(
+                FunctionReport(
+                    function_preserved=False,
+                    signature_match=False,
+                    node_count_before=_body_node_count(before_funcs[name]),
+                    node_count_after=0,
+                    node_count_delta=0,
+                )
+            )
+            for name in targets
+            if name in before_funcs
+        } | {"_syntax_error": {"line": e.lineno, "msg": str(e)[:200]}}
     before_funcs = _top_level_funcs(before_tree)
     after_funcs = _top_level_funcs(after_tree)
 

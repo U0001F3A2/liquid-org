@@ -28,7 +28,7 @@ class FakeLLM:
         self.response = response
         self.calls: list[str] = []
 
-    def __call__(self, prompt: str, *, max_tokens: int = 2048) -> str:
+    def __call__(self, prompt: str, *, max_tokens: int = 2048, **kwargs) -> str:
         self.calls.append(prompt)
         return self.response
 
@@ -116,3 +116,55 @@ def test_invalid_response_raises():
         assert "rankings" in str(e)
     else:
         raise AssertionError("expected ValueError")
+
+
+def test_match_signature_passes_temperature_zero():
+    """Determinism: same (target, candidates) must always produce the same
+    ranking. match_signature MUST pass temperature=0.0 to the LLM."""
+
+    seen_kwargs = {}
+
+    class Recording:
+        def __call__(self, prompt, *, max_tokens=2048, **kwargs):
+            seen_kwargs.update(kwargs)
+            return json.dumps({"rankings": []})
+
+    target = _sig("x")
+    candidates = [OrgGraphCandidate("g-1", _sig("y"))]
+    match_signature(target, candidates, client=Recording())
+    assert seen_kwargs.get("temperature") == 0.0
+
+
+def test_prompt_includes_traces_when_present():
+    """v0.2: when an OrgGraphCandidate carries `traces`, the ranking prompt
+    must include them so the matcher can use richer evidence."""
+    target = _sig("x")
+    candidates = [
+        OrgGraphCandidate(
+            "g-with-traces",
+            _sig("y"),
+            traces="--- proposer ---\nMARKER_PROPOSER_OUTPUT_X9Q\n",
+        ),
+        OrgGraphCandidate("g-no-traces", _sig("z")),  # no traces field set
+    ]
+    response = json.dumps(
+        {
+            "rankings": [
+                {"graph_id": "g-with-traces", "score": 0.9, "reasoning": "."},
+                {"graph_id": "g-no-traces", "score": 0.5, "reasoning": "."},
+            ]
+        }
+    )
+    fake = FakeLLM(response)
+    match_signature(target, candidates, client=fake)
+
+    # The fake captured exactly one prompt.
+    assert len(fake.calls) == 1
+    prompt = fake.calls[0]
+    # Trace marker from the rich candidate is in the prompt.
+    assert "MARKER_PROPOSER_OUTPUT_X9Q" in prompt
+    # The TRACES section header appears once for the rich candidate.
+    assert prompt.count("### TRACES for g-with-traces") == 1
+    # The bare candidate's id appears but with no TRACES section.
+    assert "g-no-traces" in prompt
+    assert "### TRACES for g-no-traces" not in prompt

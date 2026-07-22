@@ -8,6 +8,7 @@ from alembic import context
 from liquid_org.store.db import metadata as target_metadata  # noqa: E402
 from liquid_org.talents import schema as _talents  # noqa: F401, E402
 from liquid_org.orgs import schema as _orgs  # noqa: F401, E402
+from liquid_org.feedback import dead_end_schema as _dead_end  # noqa: F401, E402
 
 config = context.config
 

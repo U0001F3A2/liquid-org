@@ -13,9 +13,22 @@ def test_returns_zero_when_fewer_than_three_priors():
     assert z_score(5.0, [3.0, 4.0]) == 0.0
 
 
-def test_returns_zero_when_all_priors_identical():
-    # stddev is exactly zero -> we cannot z-score against degenerate data.
-    assert z_score(7.0, [5.0, 5.0, 5.0]) == 0.0
+def test_returns_none_when_priors_have_collapsed_stddev():
+    """v0.8.1: stddev < MIN_STDDEV_FOR_SIGNAL → None (NOT 0.0).
+
+    The pre-v0.8.1 contract collapsed to 0.0, which silently conflated
+    'I'm exactly average' with 'the prior gives no signal' — the
+    failure mode that let self-mod monoculture (7/7 composites == 1.0)
+    poison the matcher's task_class signal. None propagates the
+    no-information semantics; downstream callers `isinstance(_, int |
+    float)` filter on it and skip the axis.
+    """
+    # Exact-zero stddev (the v0.1 case).
+    assert z_score(7.0, [5.0, 5.0, 5.0]) is None
+    # Sub-floor stddev (e.g., float-noise jitter on otherwise-identical
+    # rows). Sample stddev of [0.5, 0.5, 0.5 + 1e-6] is ~5.8e-7 — well
+    # below the 0.05 floor.
+    assert z_score(0.5, [0.5, 0.5, 0.5 + 1e-6]) is None
 
 
 def test_uses_sample_stddev_not_population():

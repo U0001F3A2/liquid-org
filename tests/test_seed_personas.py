@@ -15,11 +15,29 @@ from liquid_org.talents.schema import talents
 from liquid_org.talents.seeds import SEED_TALENTS, all_seeds
 
 
-def test_seven_seed_talents_with_unique_ids():
+def test_seed_talents_have_unique_ids_and_minimum_count():
+    # v1.1 expanded the seed roster from 7 (refactor-only) to 14
+    # (added 7 analysis-focused personas). The bound is a floor, not
+    # a fixed count — future milestones may add more. We do assert
+    # the 7 ORIGINAL refactor seeds remain so back-compat is preserved.
     seeds = all_seeds()
-    assert len(seeds) == 7
     ids = [s["id"] for s in seeds]
-    assert len(set(ids)) == 7, "duplicate ids in SEED_TALENTS"
+    assert len(set(ids)) == len(ids), "duplicate ids in SEED_TALENTS"
+    assert len(seeds) >= 7, (
+        "seed roster should never shrink below the original 7 refactor talents"
+    )
+    refactor_originals = {
+        "t-code-reader",
+        "t-refactor-proposer",
+        "t-test-runner",
+        "t-lint-auditor",
+        "t-diff-summarizer",
+        "t-regression-checker",
+        "t-planner",
+    }
+    assert refactor_originals.issubset(set(ids)), (
+        f"missing original refactor talents: {refactor_originals - set(ids)}"
+    )
 
 
 def test_every_seed_has_required_fields():
@@ -46,12 +64,21 @@ def test_seeds_insert_round_trip_into_db():
                 )
             )
         count = conn.execute(sa.select(sa.func.count()).select_from(talents)).scalar()
-    assert count == 7
+    assert count == len(SEED_TALENTS)
 
 
-def test_three_seed_topologies_present_and_named():
+def test_seed_topologies_include_originals_and_v1_1_analysis_shapes():
+    # v1.1 added two analysis-shaped topologies; the original three
+    # remain so back-compat with v0.9 code-refactor flows is preserved.
     names = {t.name for t in SEED_TOPOLOGIES}
-    assert names == {"linear", "hub-and-spoke", "debate"}
+    refactor_originals = {"linear", "hub-and-spoke", "debate"}
+    v1_1_analysis = {"parallel-fan-in", "adversarial-triangle"}
+    assert refactor_originals.issubset(names), (
+        f"missing original refactor topologies: {refactor_originals - names}"
+    )
+    assert v1_1_analysis.issubset(names), (
+        f"missing v1.1 analysis topologies: {v1_1_analysis - names}"
+    )
 
 
 def test_seed_topology_edges_reference_existing_node_labels():

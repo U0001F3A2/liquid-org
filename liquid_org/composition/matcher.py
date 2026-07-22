@@ -30,11 +30,31 @@ from liquid_org.composition.signature import TaskSignature
 
 @dataclass(frozen=True)
 class OrgGraphCandidate:
-    """A retrievable past org graph, packaged for the matcher."""
+    """A retrievable past org graph, packaged for the matcher.
+
+    `traces` (v0.2) is an optional pre-fetched excerpt of past execution:
+    talent outputs + outcome axes. When present, the matcher prompt includes
+    it so ranking can use richer evidence than typed signatures alone.
+    Backward-compatible: None means "use signature + score only" (pre-v0.2).
+
+    `cross_shard_pick` / `shard_distance` (v1.5 ANTI-OVERFIT-2): when the
+    home (depth, modality, task_class) bucket has collapsed to a
+    monoculture, `_fetch_candidates` reaches into an adjacent shard for
+    at least one candidate. The annotation surfaces through the matcher
+    reasoning trail so an operator inspecting why a particular reuse was
+    chosen can see whether it came from the home bucket or a neighbor.
+    `shard_distance` counts axes the candidate differs on from the
+    query bucket (0=home, 1=neighbor on one axis, etc.). Both default
+    to the home-shard values so legacy callers (no diversity logic)
+    don't pay any new cost.
+    """
 
     graph_id: str
     signature: TaskSignature
     outcome_z_score: float | None = None  # optional past performance hint
+    traces: str | None = None  # optional v0.2 execution-trace excerpt
+    cross_shard_pick: bool = False  # v1.5 ANTI-OVERFIT-2
+    shard_distance: int = 0  # v1.5 ANTI-OVERFIT-2
 
 
 @dataclass(frozen=True)
@@ -58,11 +78,24 @@ a match on 3+ axes is strong. If a candidate has an outcome_z_score, prefer ones
 higher (more positive) scores when other things are equal, but do NOT let outcome \
 override poor signature match.
 
+IMPORTANT (v0.9 M5.2 cold-start handling): an outcome_z_score of EXACTLY 0.0 or \
+null means "no prior data" — the M3.3 / M4.1 cold-start signal for a task_class \
+with fewer than 3 in-class priors. Treat 0.0/null as NEUTRAL (do not penalize), \
+NOT as "average performance." Real performance signal is in clearly nonzero \
+z-scores (positive or negative); the matcher should not systematically under-rank \
+fresh-class candidates just because their normalization basis hasn't filled yet.
+
+Some candidates have a TRACES section showing what the team actually did and how it \
+scored. When traces are present, consider them: a candidate whose team output looks \
+relevant to the target task should rank above one whose signature matches but whose \
+execution went poorly (e.g., change_applied=False). When traces are absent for a \
+candidate, fall back to signature + outcome_z_score alone.
+
 TARGET:
 {target_json}
 
 CANDIDATES:
-{candidates_json}
+{candidates_section}
 
 Return STRICT JSON (no markdown fences, no prose before or after) matching this schema:
 
@@ -76,21 +109,33 @@ Return STRICT JSON (no markdown fences, no prose before or after) matching this 
 The list MUST contain every candidate exactly once, sorted by score DESCENDING."""
 
 
+def _format_candidate(c: OrgGraphCandidate) -> str:
+    """Render one candidate as a labeled block. Includes traces if present."""
+    head = {
+        "graph_id": c.graph_id,
+        "signature": dict(c.signature),
+        "outcome_z_score": c.outcome_z_score,
+    }
+    # v1.5 ANTI-OVERFIT-2: surface cross-shard provenance when present.
+    # Most candidates leave both fields at their defaults (home shard);
+    # only when the diversity floor tripped do we annotate the prompt.
+    if c.cross_shard_pick or c.shard_distance:
+        head["cross_shard_pick"] = c.cross_shard_pick
+        head["shard_distance"] = c.shard_distance
+    parts = [f"## CANDIDATE {c.graph_id}", "```json", json.dumps(head, indent=2), "```"]
+    if c.traces:
+        parts.append(f"### TRACES for {c.graph_id}\n```\n{c.traces}\n```")
+    return "\n".join(parts)
+
+
 def _build_rank_prompt(
     target: TaskSignature,
     candidates: list[OrgGraphCandidate],
 ) -> str:
-    candidates_payload = [
-        {
-            "graph_id": c.graph_id,
-            "signature": dict(c.signature),
-            "outcome_z_score": c.outcome_z_score,
-        }
-        for c in candidates
-    ]
+    candidates_section = "\n\n".join(_format_candidate(c) for c in candidates)
     return _RANK_PROMPT_TEMPLATE.format(
         target_json=json.dumps(dict(target), indent=2),
-        candidates_json=json.dumps(candidates_payload, indent=2),
+        candidates_section=candidates_section,
     )
 
 
@@ -113,7 +158,10 @@ def match_signature(
 
     caller = client or AnthropicCaller()
     prompt = _build_rank_prompt(target, candidates)
-    response_text = caller(prompt, max_tokens=4096)
+    # temperature=0.0 so the same (target, candidates) input produces the
+    # same ranking — reproducibility for axis-2 retrieval, and so that
+    # liquid.db's parent_graph_id chains are stable across re-runs.
+    response_text = caller(prompt, max_tokens=4096, temperature=0.0)
     data = parse_json_response(response_text)
 
     rankings = data.get("rankings")

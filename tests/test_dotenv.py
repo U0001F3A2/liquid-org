@@ -27,6 +27,21 @@ def test_load_dotenv_populates_env_vars(tmp_path: Path, monkeypatch):
     assert os.environ["FOO_BAR"] == "baz"
 
 
+def test_load_dotenv_skips_anthropic_template_placeholders(
+    tmp_path: Path, monkeypatch
+):
+    import os
+
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("FOO_BAR", raising=False)
+    path = tmp_path / ".env"
+    path.write_text("ANTHROPIC_AUTH_TOKEN=sk-ant-oat01-REPLACE_ME\nFOO_BAR=baz\n")
+    n = load_dotenv(path)
+    assert n == 1
+    assert "ANTHROPIC_AUTH_TOKEN" not in os.environ
+    assert os.environ["FOO_BAR"] == "baz"
+
+
 def test_load_dotenv_respects_existing_env_vars(tmp_path: Path, monkeypatch):
     """Shell exports win — .env doesn't clobber an already-set variable."""
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "from-shell")
@@ -65,6 +80,17 @@ def test_load_dotenv_ignores_comments_and_blank_lines(tmp_path: Path, monkeypatc
     assert n == 1
     import os
 
+    assert os.environ["REAL_KEY"] == "value"
+
+
+def test_load_dotenv_reads_utf8_comments_on_windows(tmp_path: Path, monkeypatch):
+    import os
+
+    monkeypatch.delenv("REAL_KEY", raising=False)
+    path = tmp_path / ".env"
+    path.write_text("# UTF-8 comment with dash \u2014 ok\nREAL_KEY=value\n", encoding="utf-8")
+    n = load_dotenv(path)
+    assert n == 1
     assert os.environ["REAL_KEY"] == "value"
 
 

@@ -23,7 +23,7 @@ class RecordingLLM:
     canned: str
     prompts: list[str] = field(default_factory=list)
 
-    def __call__(self, prompt: str, *, max_tokens: int = 2048) -> str:
+    def __call__(self, prompt: str, *, max_tokens: int = 2048, **kwargs) -> str:
         self.prompts.append(prompt)
         return self.canned
 
@@ -88,6 +88,22 @@ def test_hub_spokes_see_planner_brief_in_their_prompt():
         assert "BRIEF_TEXT_marker" in spoke_caller.prompts[0]
 
 
+def test_hub_spokes_carry_scope_anchor():
+    """v1.6 follow-up A: HUB spokes run the same tool-using talents as LINEAR
+    (proposer, auditor, ...), so they must carry the SCOPE anchor too — the
+    drift is a property of the talent, not the topology."""
+    from liquid_org.runtime.compiler import _SCOPE_ANCHOR
+
+    members = _members_for_hub()
+    callers = _callers_for(members, {})
+    app = compile_hub_and_spoke_org(HUB_AND_SPOKE, members, callers)
+    app.invoke(make_hub_initial_state("Refactor m.py::f"))
+
+    for spoke_label in ("reader", "proposer", "runner", "auditor"):
+        prompt = callers[members[spoke_label]["id"]].prompts[0]
+        assert _SCOPE_ANCHOR in prompt, f"{spoke_label} spoke missing SCOPE anchor"
+
+
 def test_hub_integrate_sees_all_four_spoke_outputs():
     members = _members_for_hub()
     canned = {
@@ -125,13 +141,25 @@ def test_compile_org_dispatches_to_right_compiler():
     compile_org(HUB_AND_SPOKE, _members_for_hub(), _callers_for(_members_for_hub(), {}))
 
 
-def test_compile_org_rejects_unknown_topology():
-    from liquid_org.orgs.seeds import DEBATE
+def test_compile_org_falls_through_unknown_topology_to_dag_compiler():
+    """v1.2-m1.1 behavior change: compile_org no longer RAISES on
+    unknown topology names — it falls through to compile_dag_org.
+    This is what makes company-template extractions (`company:*`)
+    and the v1.1 analysis topologies (parallel-fan-in,
+    adversarial-triangle) runnable. The pre-v1.2 raise meant those
+    topologies were inert when emitted by mutator topology_transplant.
+    """
+    # PARALLEL_FAN_IN has no specialized compiler (unlike linear / hub-and-spoke
+    # / debate), so it must fall through to the DAG compiler. (DEBATE is no
+    # longer a valid stand-in here: as of v1.6 it has its own compiler.)
+    from liquid_org.orgs.seeds import PARALLEL_FAN_IN
 
-    members = {slot.label: SEED_TALENTS[0] for slot in DEBATE.slots}
-    callers = {SEED_TALENTS[0]["id"]: RecordingLLM("")}
-    with pytest.raises(ValueError, match="no compiler for topology 'debate'"):
-        compile_org(DEBATE, members, callers)
+    by_role = {t["id"].removeprefix("t-"): t for t in SEED_TALENTS}
+    members = {slot.label: by_role[slot.role_hint] for slot in PARALLEL_FAN_IN.slots}
+    callers = {t["id"]: RecordingLLM("") for t in members.values()}
+    # No raise: DAG compiler accepts PARALLEL_FAN_IN's broadcast/handoff edges.
+    graph = compile_org(PARALLEL_FAN_IN, members, callers)
+    assert graph is not None
 
 
 def test_make_initial_state_for_returns_matching_shape():
@@ -141,6 +169,31 @@ def test_make_initial_state_for_returns_matching_shape():
     assert hub_state["messages"] == []
     assert "planner_brief" in hub_state  # HUB-specific field
     assert "planner_brief" not in linear_state
+    # v0.4: both shapes carry parent_trace (default empty).
+    assert linear_state["parent_trace"] == ""
+    assert hub_state["parent_trace"] == ""
+
+
+def test_hub_parent_trace_reaches_brief_spokes_and_integrate():
+    """v0.4: HUB's planner_brief, every spoke, AND the integrate node must
+    all see parent_trace when retrieval matched a parent graph."""
+    members = _members_for_hub()
+    canned = {label: f"{label.upper()}_OUT" for label in members}
+    callers = _callers_for(members, canned)
+    app = compile_hub_and_spoke_org(HUB_AND_SPOKE, members, callers)
+
+    trace = "PARENT_HUB_TEAM_PICKED_BRIEF_Z"
+    app.invoke(make_hub_initial_state("Refactor auth", parent_trace=trace))
+
+    # Planner ran twice (brief + integrate); BOTH prompts should contain trace.
+    planner_caller = callers[members["planner"]["id"]]
+    assert len(planner_caller.prompts) == 2
+    assert all(trace in p for p in planner_caller.prompts), (
+        "planner brief + integrate must see parent_trace"
+    )
+    for spoke in ("reader", "proposer", "runner", "auditor"):
+        spoke_caller = callers[members[spoke]["id"]]
+        assert trace in spoke_caller.prompts[0], f"{spoke} prompt missing trace"
 
 
 def test_compile_linear_still_works_alongside_hub():
