@@ -2,6 +2,9 @@
   "name": "liquid-org",
   "version": "0.8.1-alpha.0",
   "description": "Compose, evaluate, and reuse model-backed teams through the liquid-org CLI and compose-org skill.",
+  "author": {
+    "name": "U0001F3A2"
+  },
   "repository": "https://github.com/U0001F3A2/liquid-org",
   "keywords": [
     "multi-agent",

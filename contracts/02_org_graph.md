@@ -78,5 +78,6 @@ column, not an in-place change.
   v0.2 may need per-edge config (max-tokens, timeout, retry policy).
 - **Seed topologies** (`linear`, `hub-and-spoke`, `debate`): pinned to
   `liquid_org/orgs/seeds.py`.
-- **Threshold for "similar enough to retrieve"**: lives in
-  `pre_registration.md`. Frozen at W3 start.
+- **Threshold for "similar enough to retrieve"**: configured by
+  `liquid_org.orchestrator.compose_and_run` and evaluated through the
+  public methodology in `references/EVAL_METHODOLOGY.md`.

@@ -11,8 +11,8 @@ Uses a fake `LLMCaller` (no real Anthropic calls). Focus:
     injection payloads are sanitized before prompt assembly.
   - Versioned-prompt registry: LATEST is "v1"; get_prompt raises
     KeyError on unknown; prompt body has required placeholders.
-  - The default model_preference is claude-opus-4-7 (per user memory
-    `talent-model-preference` — Opus across the board for talents).
+  - The default model_preference is claude-opus-4-7 for the talent
+    substrate.
 """
 
 from __future__ import annotations
@@ -361,15 +361,13 @@ def test_get_prompt_unknown_version_raises_keyerror():
 
 
 # ---------------------------------------------------------------------------
-# Model-preference defaults (per user memory `talent-model-preference`)
+# Model-preference defaults
 # ---------------------------------------------------------------------------
 
 
 def test_default_inventor_model_is_opus():
-    """Per user memory `talent-model-preference`: never default to
-    haiku/sonnet on the talent substrate — talents are load-bearing
-    for self-modification quality. The inventor itself runs on Opus
-    AND defaults invented talents to Opus."""
+    """The talent substrate defaults to a capable reasoning model because
+    invented personas affect self-modification quality."""
     assert DEFAULT_INVENTOR_MODEL == "claude-opus-4-7"
 
 

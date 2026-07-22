@@ -6,8 +6,8 @@ shared store. Each trial gets a fresh tmp git repo (so the proposer is
 always patching the same starting state for that task).
 
 Defaults to N=2 trials/cell (8 runs total) for an initial validation. Bump
-trials_per_cell to 5 once you trust the harness — that matches the
-pre_registration.md spec for paired t-test power.
+trials_per_cell to 5 once you trust the harness for a higher-power paired
+evaluation.
 
 Run:
     uv run python scripts/tools/run_multi_trial.py

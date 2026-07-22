@@ -1,5 +1,8 @@
 {
   "name": "liquid-org",
+  "owner": {
+    "name": "U0001F3A2"
+  },
   "metadata": {
     "description": "Marketplace for the liquid-org compose-org skill and CLI."
   },

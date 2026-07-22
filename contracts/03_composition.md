@@ -55,8 +55,8 @@ real matcher lands W2.
 ## Versioning Policy
 
 The retrieval threshold and seed-topology list are NOT contract-versioned;
-they live in `pre_registration.md` (frozen at W3 start) and
-`liquid_org/orgs/seeds.py` respectively. Bumping `task_signature_v2` shape
+they live in `liquid_org/orchestrator.py` and `liquid_org/orgs/seeds.py`
+respectively. Bumping `task_signature_v2` shape
 to `v3` would be a breaking change requiring a new contract revision.
 
 ## Open Questions

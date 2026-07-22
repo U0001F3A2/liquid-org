@@ -21,7 +21,7 @@ Contract 04 invariants observed:
     Python rather than via an indexed column. If task_class count grows
     past ~10, revisit and add a column.
 
-Composite-score formula (v0.1, frozen for `pre_registration.md`):
+Composite-score formula (v0.1 frozen baseline):
   composite = mean(ruff, pytest, ast)
   where:
     ruff   = 1.0 if all lint checks passed else 0.0
@@ -30,7 +30,7 @@ Composite-score formula (v0.1, frozen for `pre_registration.md`):
              1.0 when no AST validation was performed (vacuously pass)
 
 Additional axes (v0.7-grader-continuous, ADDITIVE — does not replace the
-v0.1 composite, see `pre_registration_v0_7.md`):
+v0.1 composite):
   ruff_fraction         = 1 / (1 + violations)
   pytest_fraction       = passed / max(1, passed + failed + errors)
   composite_fine_grained = mean(ruff_fraction, pytest_fraction, ast)
@@ -354,10 +354,9 @@ def grader_result_to_axes(
 ) -> dict[str, float | None]:
     """Convert a GraderResult into the per-axis raw scores the recorder stores.
 
-    v0.1 axes (`ruff`, `pytest`, `ast`, `composite`) are frozen — formula
-    matches `pre_registration.md`. v0.7 additive axes (`ruff_fraction`,
+    v0.1 axes (`ruff`, `pytest`, `ast`, `composite`) are frozen. v0.7 additive axes (`ruff_fraction`,
     `pytest_fraction`, `composite_fine_grained`) live alongside them and
-    never alter the v0.1 values. See `pre_registration_v0_7.md`.
+    never alter the v0.1 values.
 
     v0.8 axes are all additive:
       - `diff_lines`, `files_touched` (diagnostic; never read by gates)

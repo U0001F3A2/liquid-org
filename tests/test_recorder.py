@@ -132,7 +132,7 @@ def test_ast_score_half_drift_is_half():
 def test_grader_result_to_axes_composite_is_mean():
     """v0.1 invariant: the four frozen axes (ruff/pytest/ast/composite)
     keep their formulas. v0.7 adds extra keys but the existing values
-    must not move — `pre_registration.md` froze this."""
+    must not move — this is the frozen v0.1 baseline."""
     axes = grader_result_to_axes(_good_grader_result())
     v01 = {k: axes[k] for k in ("ruff", "pytest", "ast", "composite")}
     assert v01 == {"ruff": 1.0, "pytest": 1.0, "ast": 1.0, "composite": 1.0}

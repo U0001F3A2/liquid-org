@@ -33,7 +33,7 @@ v1.3-m6.2.1: explicitly pins the inventor's LLM to
 DEFAULT_INVENTOR_MODEL (Opus). The bare `AnthropicCaller()`
 default is haiku, matching the promoter's gate default — same
 checkpoint produces AND judges, violating both judge-independence
-hygiene and the user's talent-model-preference (Opus everywhere).
+hygiene and the intended strong-model default for talent invention.
 Also threads the live talent pool to the inventor's collision
 check (was falling back to stale SEED_TALENTS — inventor-promoted
 talents from prior passes were invisible, producing `t-X-v2`,

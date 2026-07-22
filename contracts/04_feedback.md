@@ -85,8 +85,8 @@ tracks the contract revision.
   may split (`code_refactor:python`, `code_refactor:typescript`, …) but
   that's a v0.2 cost. See PRD §5 risk #4.
 - **Confidence intervals** (W3+): currently we report a point z-score.
-  At higher N we should also publish a CI; spec lives in
-  `pre_registration.md`.
+  At higher N we should also publish a CI; the public evaluation method is
+  documented in `references/EVAL_METHODOLOGY.md`.
 - **Live memory transfer experiments** (v0.2): if v0.2 attempts live memory
   transfer, feedback must distinguish "this talent did well *because of*
   inherited memory" vs "*despite* it" — currently out of scope.

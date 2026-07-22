@@ -2,7 +2,8 @@
 
 We use Claude directly (not a separate embedding model) for matcher ranking
 and signature extraction. This is plan decision: Claude-as-matcher, no new
-embedding dependency. See `pre_registration.md` for the v0.1 commitment.
+embedding dependency. See `references/EVAL_METHODOLOGY.md` for the public
+evaluation commitment.
 
 Credentials lookup order (when AnthropicCaller is constructed):
   1. Already-set env vars (`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`).
