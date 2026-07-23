@@ -5,7 +5,7 @@ one passing test in the post-apply state. Returns `None` if coverage
 instrumentation fails — callers must distinguish "no signal" from "real
 zero" (the former is a tooling problem; the latter is a dead-code refactor).
 
-Motivation (v0.8 pre-registration draft):
+Motivation (v0.8 evaluation draft):
   Two independent expert reviewers (one reviewing LLM-as-judge, one
   reviewing mutation testing) converged on the same observation: at least
   ~7% of `composite==1.0` outcomes on two known task fixtures are
@@ -16,7 +16,7 @@ Motivation (v0.8 pre-registration draft):
 
   The axis is RECORDED in v0.8 alongside the v0.1/v0.7 axes (additive,
   diagnostic). It MAY become load-bearing later via a separate
-  pre-registration. The v0.8 load-bearing use is the auto-merge gate
+  the frozen evaluation baseline. The v0.8 load-bearing use is the auto-merge gate
   inside `self_mod.py`: a low coverage score blocks the
   fast-forward merge into main.
 
@@ -314,7 +314,11 @@ def _intersect_coverage(
     # Normalize keys for robust lookup (strip a leading ./).
     normalized: dict[str, dict] = {}
     for k, v in files.items():
-        normalized[k.lstrip("./") if k.startswith("./") else k] = v
+        # removeprefix, NOT lstrip("./"): lstrip strips ANY leading '.'/'/'
+        # chars, so a dotfile path like "./.hidden/x.py" would wrongly become
+        # "hidden/x.py" and miss its coverage lookup. removeprefix strips the
+        # single "./" prefix (and is a no-op when absent).
+        normalized[k.removeprefix("./")] = v
 
     total_added = 0
     total_hit = 0

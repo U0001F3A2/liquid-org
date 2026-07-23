@@ -32,7 +32,7 @@ Three tables — `org_graphs`, `org_nodes`, `org_edges`. Source of truth is
 ```
 
 **Rule:** the `embedding` axis is one of four. Cosine similarity over
-`embedding` alone is **banned** as a retrieval criterion (PRD §3 W1 + §5
+`embedding` alone is **banned** as a retrieval criterion (the design spec §3 W1 + §5
 risk #2). Matching must fuse all four axes (W2 decision).
 
 ### `org_nodes`
@@ -79,4 +79,4 @@ column, not an in-place change.
 - **Seed topologies** (`linear`, `hub-and-spoke`, `debate`): pinned to
   `liquid_org/orgs/seeds.py`.
 - **Threshold for "similar enough to retrieve"**: lives in
-  `pre_registration.md`. Frozen at W3 start.
+  `references/EVAL_METHODOLOGY.md` (the public evaluation methodology).

@@ -2,7 +2,7 @@
 
 We use Claude directly (not a separate embedding model) for matcher ranking
 and signature extraction. This is plan decision: Claude-as-matcher, no new
-embedding dependency. See `pre_registration.md` for the v0.1 commitment.
+embedding dependency. See `references/EVAL_METHODOLOGY.md` for the public evaluation commitment.
 
 Credentials lookup order (when AnthropicCaller is constructed):
   1. Already-set env vars (`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`).
@@ -16,8 +16,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
-import tempfile
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -259,141 +257,6 @@ class ModelFallbackCaller:
         raise last_err
 
 
-# System prompts for the two ClaudeCodeCaller modes. Replacing the default
-# (large, agentic) Claude Code system prompt keeps cost down and stops the
-# coding-agent framing from leaking into composition-layer outputs.
-_CC_JSON_SYSTEM_PROMPT = (
-    "You are a JSON API. Output ONLY a single valid JSON object. "
-    "No prose, no explanation, no markdown code fences."
-)
-_CC_TEXT_SYSTEM_PROMPT = (
-    "You are an expert collaborator. Respond directly and concisely to the "
-    "request. Produce your answer as text."
-)
-
-
-class ClaudeCodeCaller:
-    """LLMCaller backed by the local ``claude`` CLI (``claude -p``).
-
-    Why this exists: the project's direct-API credential is a Claude-Code-
-    scoped OAuth token (``sk-ant-oat...``) that the Anthropic SDK rejects
-    with 401. The ``claude`` CLI authenticates with that same token and
-    reaches a live model, so routing the LLMCaller seam through ``claude -p``
-    is the only live-model path in this environment.
-
-    Contract caveats — the CLI is less expressive than the SDK:
-      - ``temperature`` CANNOT be forwarded (no CLI flag). The temp=0
-        reproducibility the signature/matcher rely on is instead provided by
-        an app-level cache (see ``composition.signature``). The arg is
-        accepted and ignored.
-      - ``max_tokens`` CANNOT be forwarded either; the model self-limits. The
-        arg is accepted and ignored.
-
-    Single-shot + safe: ``--tools ""`` disables ALL tools, so each call is
-    one completion — no nested agent, no shell, no recursion. Runs from a
-    neutral cwd so the project's hooks / CLAUDE.md don't load into the call.
-    """
-
-    def __init__(
-        self,
-        model: str = "opus",
-        *,
-        json_only: bool = False,
-        timeout_s: float = 180.0,
-        system_prompt: str | None = None,
-    ) -> None:
-        self._model = model
-        self._timeout_s = timeout_s
-        if system_prompt is not None:
-            self._system_prompt = system_prompt
-        else:
-            self._system_prompt = (
-                _CC_JSON_SYSTEM_PROMPT if json_only else _CC_TEXT_SYSTEM_PROMPT
-            )
-
-    @property
-    def model(self) -> str:
-        return self._model
-
-    def __call__(
-        self, prompt: str, *, max_tokens: int = 2048, temperature: float | None = None
-    ) -> str:
-        # temperature/max_tokens intentionally ignored: the CLI exposes
-        # neither. See class docstring.
-        cmd = [
-            "claude",
-            "-p",
-            "--model",
-            self._model,
-            "--tools",
-            "",  # disable all tools => single-shot, no recursion
-            "--output-format",
-            "json",  # structured wrapper: result + usage + cost
-            "--no-session-persistence",
-            "--strict-mcp-config",  # ignore ambient MCP servers
-            "--system-prompt",
-            self._system_prompt,
-        ]
-        try:
-            proc = subprocess.run(
-                cmd,
-                input=prompt,
-                capture_output=True,
-                text=True,
-                timeout=self._timeout_s,
-                cwd=tempfile.gettempdir(),  # neutral cwd: no project hooks/CLAUDE.md
-            )
-        except subprocess.TimeoutExpired as e:
-            raise RuntimeError(
-                f"ClaudeCodeCaller: `claude -p` timed out after {self._timeout_s}s"
-            ) from e
-        if proc.returncode != 0:
-            detail = (proc.stderr or proc.stdout or "").strip()[:500]
-            raise RuntimeError(
-                f"ClaudeCodeCaller: `claude -p` exited {proc.returncode}: {detail}"
-            )
-        try:
-            wrapper = json.loads(proc.stdout)
-        except json.JSONDecodeError as e:
-            raise RuntimeError(
-                f"ClaudeCodeCaller: could not parse CLI JSON wrapper: "
-                f"{proc.stdout[:500]!r}"
-            ) from e
-        if wrapper.get("is_error"):
-            raise RuntimeError(
-                f"ClaudeCodeCaller: CLI reported error "
-                f"(api_error_status={wrapper.get('api_error_status')}): "
-                f"{str(wrapper.get('result'))[:500]}"
-            )
-        self._record_usage(wrapper)
-        result = wrapper.get("result")
-        if not isinstance(result, str):
-            raise RuntimeError(
-                f"ClaudeCodeCaller: CLI wrapper missing string 'result'; got {result!r}"
-            )
-        return result
-
-    def _record_usage(self, wrapper: dict[str, Any]) -> None:
-        # Mirror AnthropicCaller: feed token counts to the process-global
-        # budget tracker so the --max-usd cap still fires. The authoritative
-        # model id is the modelUsage key (the CLI alias 'opus' resolves to
-        # the concrete model there); fall back to self._model.
-        try:
-            from liquid_org.runtime.safety import record_usage
-
-            usage = wrapper.get("usage") or {}
-            model_usage = wrapper.get("modelUsage") or {}
-            model_id = next(iter(model_usage), self._model)
-            record_usage(
-                model_id,
-                int(usage.get("input_tokens", 0) or 0),
-                int(usage.get("output_tokens", 0) or 0),
-            )
-        except Exception:  # noqa: BLE001
-            # Never let cost-tracking failures break the actual call.
-            pass
-
-
 # Default readonly tool set for AgentSdkCaller. These let a talent INSPECT the
 # real workspace (read files, grep, glob) without any write/exec escalation —
 # the gap the agent-sdk transport closes vs the LLM-narrator-only callers.
@@ -411,16 +274,15 @@ _AGENT_SDK_MUTATION_TOOLS = ["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash
 class AgentSdkCaller:
     """LLMCaller backed by the Claude Agent SDK (``claude_agent_sdk``).
 
-    The approved PRODUCTION transport that supersedes :class:`ClaudeCodeCaller`
-    (the ``claude -p`` bridge). Like that bridge it authenticates via the local
+    The approved PRODUCTION OAuth transport. It authenticates via the local
     ``claude`` CLI's OAuth/login token — NO ``ANTHROPIC_API_KEY`` is needed (the
-    SDK drives the ``claude`` CLI subprocess). Unlike the bridge it can run
-    TOOL-USING talents: a talent may be granted Read/Grep/Glob (or, by explicit
-    escalation, Write/Bash/etc.) so it inspects the real context instead of
-    narrating blind.
+    SDK drives the ``claude`` CLI subprocess). It runs TOOL-USING talents: a
+    talent may be granted Read/Grep/Glob (or, by explicit escalation,
+    Write/Bash/etc.) so it inspects the real context instead of narrating
+    blind.
 
-    Contract caveats — same as ClaudeCodeCaller, the transport is less
-    expressive than the raw Messages API:
+    Contract caveats — the transport is less expressive than the raw Messages
+    API:
       - ``temperature`` is NOT settable (server-fixed; the SDK exposes no
         temperature knob). The arg is accepted and IGNORED. The temp=0
         reproducibility the signature/matcher rely on is provided instead by
@@ -516,28 +378,65 @@ class AgentSdkCaller:
             permission_mode=self._permission_mode,
         )
 
-        async def _collect() -> str:
+        # `getattr(..., ())` so a (test) SDK stub lacking ResultMessage can't
+        # crash the call — isinstance against an empty tuple is always False.
+        result_cls = getattr(claude_agent_sdk, "ResultMessage", ())
+
+        async def _collect() -> tuple[str, Any, Any]:
             parts: list[str] = []
+            usage: Any = None
+            model_usage: Any = None
             async for message in claude_agent_sdk.query(
                 prompt=prompt, options=options
             ):
-                # We only harvest AssistantMessage text blocks; tool-use /
-                # result / system messages are part of the agent loop but not
-                # the talent's textual answer.
+                # We only harvest AssistantMessage text blocks for the talent's
+                # answer; the ResultMessage carries the run's token usage (it
+                # is otherwise not part of the textual answer).
                 if isinstance(message, claude_agent_sdk.AssistantMessage):
                     for block in message.content:
                         if isinstance(block, claude_agent_sdk.TextBlock):
                             parts.append(block.text)
-            return "".join(parts)
+                elif isinstance(message, result_cls):
+                    # Cumulative usage for the whole query (all agent-loop
+                    # turns) — exactly the per-run spend the cost axis wants.
+                    usage = message.usage
+                    model_usage = message.model_usage
+            return "".join(parts), usage, model_usage
 
-        text = self._run_async(_collect())
+        text, usage, model_usage = self._run_async(_collect())
+        # COST-AXIS: feed the process-global UsageTracker like the other live
+        # transports, so the dogfood cost axis is NOT silently $0 for the
+        # agent-sdk (production) path. Best-effort: never let cost accounting
+        # break the actual call.
+        self._record_usage(usage, model_usage)
         # Graceful no-output: return an empty string rather than raising. A
         # tool-only turn (the model acted but emitted no prose) legitimately
         # yields no text; callers that require content validate downstream.
         return text
 
+    def _record_usage(self, usage: Any, model_usage: Any) -> None:
+        # Mirror AnthropicCaller usage recording: the authoritative model id is
+        # the `model_usage` key (the alias 'opus' resolves to the concrete id
+        # there); token counts come from the standard `usage` dict. The
+        # tracker prices via its own table, so cost is consistent across all
+        # transports.
+        try:
+            from liquid_org.runtime.safety import record_usage
+
+            if not usage:
+                return
+            model_id = next(iter(model_usage), self._model) if model_usage else self._model
+            record_usage(
+                model_id,
+                int(usage.get("input_tokens", 0) or 0),
+                int(usage.get("output_tokens", 0) or 0),
+            )
+        except Exception:  # noqa: BLE001
+            # Never let cost-tracking failures break the actual call.
+            pass
+
     @staticmethod
-    def _run_async(coro: Any) -> str:
+    def _run_async(coro: Any) -> Any:
         """Run an async coroutine from this (normally sync) call site.
 
         The CLI drives the caller from a sync context, so ``asyncio.run`` is
@@ -558,7 +457,7 @@ class AgentSdkCaller:
         # A loop is already running; offload to a thread with its own loop.
         import concurrent.futures
 
-        def _runner() -> str:
+        def _runner() -> Any:
             return asyncio.run(coro)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:

@@ -6,7 +6,7 @@ companies) as `CompanyTemplate` dataclasses. The `extract_subteam`
 function in `liquid_org/composition/extractor.py` filters a template
 down to a runnable `(SeedTopology, members)` pair for a specific task.
 
-Why this exists (see `references/v1_2_composer_design.md` for full
+Why this exists (see design notes for full
 rationale): the v1.1 analysis demo showed that picking from 5 seed
 topologies + 14 talents collapses to a tiny diversity surface,
 because the topologies have hardcoded code-refactor `role_hint`s and
@@ -128,7 +128,7 @@ class CompanyTemplate:
     that would invalidate historical rows pointing at the old shape.
     Without this, label drift silently changes the semantics of past
     bandit observations — added per v1.2 adversarial review
-    (`references/v1_2_review_rollback.md` S2).
+    (design notes S2).
     """
 
     name: str

@@ -1,6 +1,6 @@
 """v1.3-m3 — Deterministic lifecycle transitions.
 
-Per the hermes synthesis (`references/hermes_synthesis.md`,
+Per the internal analysis (design notes,
 `agent/curator.py:256-296` reference): run a CHEAP, deterministic
 `active → stale → archived` pre-pass BEFORE any LLM consolidation.
 This shrinks the candidate set the LLM has to reason about, runs

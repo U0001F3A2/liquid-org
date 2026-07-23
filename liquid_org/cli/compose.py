@@ -10,7 +10,7 @@ helper scripts into a single source of truth:
       model/LLM call and needs NO API key — the *calling* Claude dispatches the
       talent roles itself. Mirrors plan_org.py.
 
-  liquid-org compose "<task>"  [--transport auto|api|agent-sdk|claude-cli]
+  liquid-org compose "<task>"  [--transport auto|api|agent-sdk]
                                [--model ...] [--no-retrieval] [--db URL] [--json]
       Transport-aware compose + run for unattended/batch use: drives the model
       through an external backend. Transport taxonomy:
@@ -19,8 +19,6 @@ helper scripts into a single source of truth:
         agent-sdk = the Claude Agent SDK (OAuth auth, no API key; TOOL-USING
                     talents) — the PRODUCTION transport (optional dep:
                     `uv sync --extra agent-sdk`).
-        claude-cli = the `claude -p` bridge — DEPRECATED, superseded by
-                    agent-sdk; kept working as an explicit choice.
       Mirrors compose_org.py.
 
   liquid-org record  <org_graph_id>  [--ruff-ok/--no-ruff-ok]
@@ -191,13 +189,9 @@ def _cmd_compose(args: argparse.Namespace) -> int:
     #               temperature=0 determinism, metered cost. The MEASUREMENT
     #               path — needs ANTHROPIC_API_KEY (sk-ant-api...).
     #   agent-sdk = Claude Agent SDK (AgentSdkCaller): OAuth auth (no API key),
-    #               TOOL-USING talents. The approved PRODUCTION transport that
-    #               supersedes claude-cli.
-    #   claude-cli = the `claude -p` bridge (DEPRECATED): each talent is a
-    #               tool-less Claude Code session, no temperature/cost control.
-    #               Kept working as an explicit choice; prefer agent-sdk.
+    #               TOOL-USING talents. The approved PRODUCTION transport.
     # `auto`: api if a real API key exists (measurement), else agent-sdk (the
-    # OAuth/production default — was claude-cli before agent-sdk shipped).
+    # OAuth/production default).
     transport = args.transport
     if transport == "auto":
         transport = "api" if os.environ.get("ANTHROPIC_API_KEY") else "agent-sdk"
@@ -210,7 +204,7 @@ def _cmd_compose(args: argparse.Namespace) -> int:
             print(
                 "error: --transport api needs ANTHROPIC_API_KEY (sk-ant-api...) "
                 "in the environment. An OAuth token (sk-ant-oat...) 401s the raw "
-                "API; use --transport claude-cli for the OAuth/CLI bridge.",
+                "API; use --transport agent-sdk for the OAuth path.",
                 file=sys.stderr,
             )
             return 1
@@ -218,15 +212,15 @@ def _cmd_compose(args: argparse.Namespace) -> int:
         # PRODUCTION transport — the Claude Agent SDK. A real agent loop with
         # tools, driven by the local `claude` CLI's OAuth token (NO API key).
         # Supplies its own seam factory (build_agent_sdk_seams) wiring each
-        # talent to an AgentSdkCaller — tool-using talents, the gap the bridge
-        # never closed. claude-agent-sdk is an OPTIONAL extra, so fail fast +
-        # clean here when it's absent. build_agent_sdk_seams is deliberately
-        # lazy-import-safe (it does NOT import the SDK, so the core works
-        # without the dep) — therefore the availability gate must be an
-        # EXPLICIT `import claude_agent_sdk` at this transport entry, not an
-        # incidental side effect of building the seams. This yields the
-        # install-hint + rc 1 BEFORE any compose_and_run (no partial run, no
-        # spend), instead of a late generic failure from deep in a talent call.
+        # talent to an AgentSdkCaller — tool-using talents. claude-agent-sdk is
+        # an OPTIONAL extra, so fail fast + clean here when it's absent.
+        # build_agent_sdk_seams is deliberately lazy-import-safe (it does NOT
+        # import the SDK, so the core works without the dep) — therefore the
+        # availability gate must be an EXPLICIT `import claude_agent_sdk` at this
+        # transport entry, not an incidental side effect of building the seams.
+        # This yields the install-hint + rc 1 BEFORE any compose_and_run (no
+        # partial run, no spend), instead of a late generic failure from deep in
+        # a talent call.
         try:
             import claude_agent_sdk  # noqa: F401 — availability gate for the extra
 
@@ -254,33 +248,10 @@ def _cmd_compose(args: argparse.Namespace) -> int:
             matcher_client=seams["matcher_client"],
             signature_cache=seams["signature_cache"],
         )
-    else:  # claude-cli (DEPRECATED)
-        print(
-            "warning: --transport claude-cli is deprecated; prefer agent-sdk "
-            "(Claude Agent SDK — OAuth auth, tool-using talents).",
-            file=sys.stderr,
-        )
-        try:
-            from liquid_org.composition.bridge import build_claude_code_seams
-            seams = build_claude_code_seams(args.model)
-        except Exception as exc:  # pragma: no cover - environment dependent
-            print(
-                f"error: could not build the claude-code bridge ({exc}).\n"
-                "It shells to the local `claude` CLI; verify `claude --version`.",
-                file=sys.stderr,
-            )
-            return 1
-        compose_kwargs.update(
-            llm_factory=seams["llm_factory"],
-            signature_client=seams["signature_client"],
-            matcher_client=seams["matcher_client"],
-            signature_cache=seams["signature_cache"],
-        )
 
     _BANNERS = {
         "api": "raw Messages API — clean, temperature-controlled",
         "agent-sdk": "Claude Agent SDK — OAuth auth, tool-using talents",
-        "claude-cli": "claude -p bridge — DEPRECATED: nested CC sessions, no temperature",
     }
     print(
         f"[transport: {transport}  ({_BANNERS.get(transport, transport)})]",
@@ -474,12 +445,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     compose_p.add_argument(
         "--model", default="opus",
-        help="model alias for the claude-code bridge: opus|sonnet|haiku (default opus)",
+        help="model alias for the agent-sdk transport: opus|sonnet|haiku (default opus)",
     )
     compose_p.add_argument(
         # The transport enum is EXTENSIBLE: a new backend = a new choice here +
         # a new branch in _cmd_compose that supplies its seam factory.
-        "--transport", choices=("auto", "api", "agent-sdk", "claude-cli"),
+        "--transport", choices=("auto", "api", "agent-sdk"),
         default="auto",
         help=(
             "model transport. 'api' = AnthropicCaller (raw Messages API; clean "
@@ -487,9 +458,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "MEASUREMENT path; needs ANTHROPIC_API_KEY (sk-ant-api...). "
             "'agent-sdk' = the Claude Agent SDK (OAuth auth, no API key; "
             "TOOL-USING talents) — the PRODUCTION transport; needs the optional "
-            "claude-agent-sdk dep (uv sync --extra agent-sdk). 'claude-cli' = "
-            "the `claude -p` bridge (DEPRECATED; prefer agent-sdk): each talent "
-            "is a tool-less Claude Code session, no temperature/cost control. "
+            "claude-agent-sdk dep (uv sync --extra agent-sdk). "
             "'auto' (default) = api if ANTHROPIC_API_KEY is set, else agent-sdk."
         ),
     )

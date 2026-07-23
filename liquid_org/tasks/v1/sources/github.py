@@ -104,7 +104,7 @@ class GitHubSearchSource:
                 f"GitHubSearchSource: max_n={max_n} exceeds GitHub "
                 f"Search API per_page cap of 100. Single-page request "
                 f"will return at most 100 candidates. Pagination is "
-                f"deferred to M5 — see references/v1.0_design.md.",
+                f"deferred to M5 — see design notes.",
                 stacklevel=2,
             )
         per_page = min(max_n, 100)

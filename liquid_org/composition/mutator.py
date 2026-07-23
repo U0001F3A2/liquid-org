@@ -488,6 +488,11 @@ def _sample_kwargs(
             "new_talent_id": sampler.choice(other_talents)["id"],
         }
     if op is slot_insert:
+        if not pool:
+            # No talent to insert. Mirror the other ops' empty-admissible-
+            # set contract (talent_swap/slot_drop return None) so the
+            # dispatcher re-rolls instead of crashing on sampler.choice([]).
+            return None
         new_label = f"mut_{sampler.randrange(10_000)}"
         return {
             "new_label": new_label,

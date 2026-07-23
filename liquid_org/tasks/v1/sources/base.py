@@ -1,6 +1,6 @@
 """v1.0 M1 — candidate sources for the auto-task-generator.
 
-Per `references/v1.0_design.md`: v1.0 sources the candidate stream
+Per design notes: v1.0 sources the candidate stream
 from two places:
 
   SwebenchLiteSource    — vendored YAML/JSON snapshot of SWE-bench-Lite

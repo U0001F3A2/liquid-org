@@ -2,7 +2,7 @@
 
 The importable package. ~21K LOC across 12 subsystems. For
 top-level orientation see [../ONBOARDING.md](../ONBOARDING.md);
-for the doc index see [../references/INDEX.md](../references/INDEX.md).
+for the doc index see design notes.
 
 This file is the **module-level dependency reference** — what each
 subsystem does, what it depends on, what depends on it. Use it
@@ -208,7 +208,7 @@ v1.0 auto-task-generator pipeline.
 | `classifier_prompts/` | — | v1 = LATEST |
 
 **Depends on:** composition/llm, security/sanitize.
-**Depended on by:** scripts/judge_calibration, real_repo/registry
+**Depended on by:** the judge calibration tooling, real_repo/registry
 (consumes filtered candidates).
 
 ### `real_repo/` — 1,468 LOC

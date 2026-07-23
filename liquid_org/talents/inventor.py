@@ -54,8 +54,8 @@ if TYPE_CHECKING:
     from liquid_org.composition.llm import LLMCaller
 
 # Inventor needs to DESIGN persona prompts — a strong-reasoning task.
-# Haiku is too weak here. Per user memory `talent-model-preference`:
-# the talent substrate is load-bearing for self-modification quality.
+# The talent substrate is load-bearing for self-modification quality, so the
+# default favors a capable reasoning model over a low-cost fallback.
 DEFAULT_INVENTOR_MODEL = "claude-opus-4-7"
 
 # v1.1-m4 drift guards. The existing seed personas are all >100

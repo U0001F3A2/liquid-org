@@ -15,6 +15,7 @@ plumbing the v0.9.1 self-mod harness already shipped.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -285,29 +286,29 @@ def test_judge_verdict_flows_into_grader_result(tmp_path, monkeypatch):
     assert gr.judge_verdict["prompt_version"] == LATEST
 
 
-# ---------- v1.5 drift-1: judge_client is part of the bridge quintet ----------
+# ---------- v1.5 drift-1: explicit judge_client must reach judge_diff ----------
 
 
-def test_bridge_mode_uses_claude_code_judge_client(tmp_path, monkeypatch):
-    """v1.5 drift-1 regression: under the Claude-Code bridge, the explicit
-    judge_client passed into `run_self_mod_attempt` must reach `judge_diff`
-    WITHOUT any AnthropicCaller being constructed.
+def test_explicit_judge_client_reaches_judge_diff(tmp_path, monkeypatch):
+    """v1.5 drift-1 regression: the explicit judge_client passed into
+    `run_self_mod_attempt` must reach `judge_diff` WITHOUT any
+    AnthropicCaller being constructed.
 
-    The bridge contract is "zero AnthropicCaller instantiation under
-    --use-claude-code"; we enforce this by monkeypatching the SDK caller's
-    __init__ to raise. The fake judge client (a ClaudeCodeCaller-shaped
-    stand-in) returns a parseable approve verdict so the merge step is
-    reached. Failure of this test means drift-1 reopened — judge_diff has
-    started defaulting to the SDK path again.
+    We enforce "zero AnthropicCaller instantiation when an explicit
+    judge_client is supplied" by monkeypatching the SDK caller's __init__
+    to raise. The fake judge client returns a parseable approve verdict so
+    the merge step is reached. Failure of this test means drift-1 reopened
+    — judge_diff has started defaulting to the SDK path again.
     """
-    # Trap any accidental construction of AnthropicCaller. The bridge
-    # contract is invasive: the auto-merge run MUST NOT create one.
+    # Trap any accidental construction of AnthropicCaller. The contract is
+    # invasive: the auto-merge run MUST NOT create one when an explicit
+    # judge_client is supplied.
     from liquid_org.composition import llm as llm_mod
 
     def _no_sdk(*_a, **_kw):  # pragma: no cover - assertion fixture
         raise RuntimeError(
-            "bridge contract violated: AnthropicCaller was constructed "
-            "during a --use-claude-code self-mod auto-merge cycle"
+            "contract violated: AnthropicCaller was constructed during a "
+            "self-mod auto-merge cycle with an explicit judge_client"
         )
 
     monkeypatch.setattr(llm_mod.AnthropicCaller, "__init__", _no_sdk)
@@ -329,7 +330,7 @@ def test_bridge_mode_uses_claude_code_judge_client(tmp_path, monkeypatch):
     assert judge.call_count == 1, (
         "drift-1 regression: the explicit judge_client was not threaded "
         "through to judge_diff — it likely fell back to _default_client "
-        "(AnthropicCaller), which would 401 on the Claude-Code OAuth path."
+        "(AnthropicCaller), which would 401 on a non-SDK OAuth token."
     )
     assert result.judge_verdict is not None
     assert result.judge_verdict.decision is True
@@ -373,113 +374,6 @@ def test_default_judge_client_is_anthropic_sdk_regression():
     # if someone changes this without updating DEFAULT_JUDGE_MODEL the
     # provenance trail breaks.
     assert constructed.get("model") == judge_mod.DEFAULT_JUDGE_MODEL
-
-
-# ---------- v1.5 ANTI-OVERFIT-3: prototype delegates to production cycle ----------
-
-
-def test_self_mod_attempt_delegates_to_run_self_mod_attempt(monkeypatch):
-    """v1.5 ANTI-OVERFIT-3 regression: the prototype script
-    `scripts/tools/self_mod_attempt.py` MUST delegate to
-    `run_self_mod_attempt` rather than inline-reimplement the cycle.
-
-    Pre-anti-overfit-3 the prototype carried its own flat cycle that
-    bypassed the judge gate, the coverage gate, and the structured
-    failure-reason taxonomy — so a `--use-claude-code --auto-merge` run
-    of the prototype could SHIP a patch the production loop would have
-    refused. Delegation closes that drift.
-
-    We monkeypatch:
-      - `run_self_mod_attempt` to record its call
-      - DB setup so no SQLite file is touched
-      - bridge-seam builder so no real ClaudeCodeCaller spawn
-      - `set_bridge_mode` to a no-op so module-level state stays clean
-    Then we invoke the prototype's `main()` with `--use-claude-code` and
-    assert `run_self_mod_attempt` was called exactly once.
-    """
-    import scripts.tools.self_mod_attempt as proto
-
-    calls: list[dict] = []
-
-    def _fake_run(task, **kwargs):
-        calls.append({"task": task, "kwargs": kwargs})
-        return sm.SelfModResult(
-            task_key=task.key, skipped=False, skip_reason=None,
-            graph_id="g-test", branch_name=None, worktree_path=None,
-            apply_ok=True, tests_passed=True,
-            allowlist_ok=True, off_allowlist_files=(),
-            merged=False, merged_sha=None,
-            duration_s=0.01, failure_reason=None,
-        )
-
-    # Avoid touching the real DB or seeding talents in the proto's main.
-    monkeypatch.setattr(proto, "make_engine", lambda _url: object())
-    monkeypatch.setattr(proto, "create_all", lambda _engine: None)
-    monkeypatch.setattr(proto, "seed_talents_into", lambda _engine: None)
-
-    # Stub the bridge-seam builder so we don't spawn ClaudeCodeCaller.
-    fake_seams = {
-        "llm_factory": object(),
-        "signature_client": object(),
-        "matcher_client": object(),
-        "signature_cache": object(),
-        "judge_client": object(),
-    }
-    import liquid_org.composition.bridge as bridge_mod
-    monkeypatch.setattr(
-        bridge_mod, "build_claude_code_seams", lambda _model="opus": fake_seams
-    )
-
-    # Track that set_bridge_mode is called (correct end-to-end wiring) but
-    # don't leave module-level state set after this test. We reset to
-    # False in teardown via addfinalizer.
-    import liquid_org.eval.judge as judge_mod
-    bridge_calls: list[tuple] = []
-    real_set = judge_mod.set_bridge_mode
-
-    def _spy(enabled, client_factory=None):
-        bridge_calls.append((enabled, client_factory))
-        real_set(enabled, client_factory)
-
-    monkeypatch.setattr(proto, "set_bridge_mode", _spy, raising=False)
-    # Also patch on the judge module in case the script imports lazily.
-    monkeypatch.setattr(judge_mod, "set_bridge_mode", _spy)
-
-    # The script imports set_bridge_mode inside the `if args.use_claude_code:`
-    # block via `from liquid_org.eval.judge import set_bridge_mode`. Patching
-    # `judge_mod.set_bridge_mode` covers that local-import lookup.
-
-    # Ensure bridge mode is reset after the test regardless of outcome.
-    def _reset_bridge():
-        real_set(False)
-
-    monkeypatch.setattr(proto, "run_self_mod_attempt", _fake_run)
-
-    try:
-        argv = ["self_mod_attempt", "--use-claude-code"]
-        monkeypatch.setattr("sys.argv", argv)
-        rc = proto.main()
-    finally:
-        _reset_bridge()
-
-    assert rc == 0
-    assert len(calls) == 1, (
-        "anti-overfit-3 regression: the prototype no longer delegates to "
-        "run_self_mod_attempt — the inline cycle has resurfaced."
-    )
-    delegated = calls[0]
-    # The task threaded into run_self_mod_attempt is the prototype's
-    # canonical TASK_KEY/TASK_TARGET_FILES, not an ad-hoc inline pair.
-    assert delegated["task"].key == proto.TASK_KEY
-    assert delegated["task"].target_files == proto.TASK_TARGET_FILES
-    # And the bridge seams were threaded.
-    assert delegated["kwargs"]["llm_factory"] is fake_seams["llm_factory"]
-    assert delegated["kwargs"]["judge_client"] is fake_seams["judge_client"]
-    # set_bridge_mode(True, ...) was called as part of the bridge wiring.
-    assert any(call[0] is True for call in bridge_calls), (
-        "set_bridge_mode was not activated under --use-claude-code; "
-        "the judge module's silent-fallback hook is not protected."
-    )
 
 
 # ---------- v1.5 GOODHART-1: synthetic GraderResult must NOT alias ruff_ok ----------
@@ -567,3 +461,52 @@ def test_grader_result_ruff_ok_decoupled_from_tests_passed(
     )
     # And ruff_violations was wired through.
     assert gr.ruff_violations is not None and gr.ruff_violations >= 1
+
+
+def test_self_mod_attempt_delegates_to_run_self_mod_attempt(monkeypatch):
+    """v1.5 ANTI-OVERFIT-3 regression: scripts/tools/self_mod_attempt.py MUST
+    delegate to run_self_mod_attempt rather than inline-reimplement the cycle.
+
+    The pre-anti-overfit-3 prototype carried its own flat cycle that bypassed
+    the judge gate, the coverage gate, and the structured failure-reason
+    taxonomy — so a self-mod run of the prototype could SHIP a patch the
+    production loop would have refused. Delegation closes that drift.
+
+    Transport-agnostic: since the claude -p bridge was removed, the prototype
+    wires the canonical seams to None (default factory). This test no longer
+    drives a transport flag — it stubs the DB + run_self_mod_attempt, invokes
+    main() on the default path, and asserts the delegation happens exactly once.
+    (The shape-diversity pre-flight in main() tolerates the stubbed engine by
+    design — see the comment in scripts/tools/self_mod_attempt.py.)
+    """
+    import scripts.tools.self_mod_attempt as proto
+
+    calls: list[dict] = []
+
+    def _fake_run(task, **kwargs):
+        calls.append({"task": task, "kwargs": kwargs})
+        return sm.SelfModResult(
+            task_key=task.key, skipped=False, skip_reason=None,
+            graph_id="g-test", branch_name=None, worktree_path=None,
+            apply_ok=True, tests_passed=True,
+            allowlist_ok=True, off_allowlist_files=(),
+            merged=False, merged_sha=None,
+            duration_s=0.01, failure_reason=None,
+        )
+
+    # Stub DB setup so no real SQLite file is touched; the diversity probe's
+    # try/except treats the plain-object engine as "skip guard".
+    monkeypatch.setattr(proto, "make_engine", lambda _url: object())
+    monkeypatch.setattr(proto, "create_all", lambda _engine: None)
+    monkeypatch.setattr(proto, "seed_talents_into", lambda _engine: None)
+    monkeypatch.setattr(proto, "run_self_mod_attempt", _fake_run)
+    monkeypatch.setattr(sys, "argv", ["self_mod_attempt", "--auto-merge"])
+
+    rc = proto.main()
+
+    assert rc == 0
+    assert len(calls) == 1, (
+        "prototype must DELEGATE to run_self_mod_attempt exactly once, not "
+        f"inline-reimplement the cycle; got {len(calls)} calls"
+    )
+    assert calls[0]["kwargs"].get("auto_merge") is True

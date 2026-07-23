@@ -14,7 +14,7 @@ user's intuitive bias toward the first option becomes an
 unmeasured confound. Per-row shuffling makes the ordering
 position-balanced over the ballot.
 
-Output: `references/v1_2_user_judgment_sample.md` with N tasks,
+Output: design notes with N tasks,
 each presenting two teams. The user fills in their choice + a
 short note. Re-run with a different `--seed` to refresh the
 ballot. Once filled, the user can either send the file back to me
@@ -24,7 +24,7 @@ compute the curated-preferred rate locally.
 Run:
   uv run python scripts/v1_2_judgment_sample.py --seed 42 --n 12
   uv run python scripts/v1_2_judgment_sample.py --score-fill \\
-      references/v1_2_user_judgment_sample.md
+      design notes
 """
 
 from __future__ import annotations
@@ -267,7 +267,7 @@ def main() -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("references/v1_2_user_judgment_sample.md"),
+        default=Path("design notes"),
     )
     parser.add_argument(
         "--score-fill",

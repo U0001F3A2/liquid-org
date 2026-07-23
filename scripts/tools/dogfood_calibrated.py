@@ -9,8 +9,8 @@ If no tasks land in the variance band, exits with a clear error rather
 than running a useless dogfood.
 
 Run:
-    uv run python scripts/dogfood_calibrated.py        # N=5 trials/cell
-    uv run python scripts/dogfood_calibrated.py 3      # cheaper N=3
+    uv run python scripts/tools/dogfood_calibrated.py        # N=5 trials/cell
+    uv run python scripts/tools/dogfood_calibrated.py 3      # cheaper N=3
 """
 
 from __future__ import annotations
@@ -100,16 +100,33 @@ def main() -> None:
         version=f"%(prog)s {get_version()}",
     )
     parser.add_argument(
-        "--use-claude-code",
+        "--agent-sdk",
         action="store_true",
         help=(
-            "v1.5 ANTI-OVERFIT-1: route the org through `claude -p` "
-            "(ClaudeCodeCaller) instead of the direct Anthropic SDK. "
-            "Required in environments scoped to Claude-Code OAuth tokens "
-            "(sk-ant-oat...) where the SDK returns 401. Builds the 5-seam "
-            "bridge via composition.bridge.build_claude_code_seams and "
-            "threads it through every trial."
+            "Route the calibrated dogfood through the Claude Agent SDK "
+            "(AgentSdkCaller) — the PRODUCTION transport — instead of the "
+            "default direct-SDK (None-seam) path. Builds the 5-seam bridge "
+            "(llm_factory + signature/matcher + signature_cache + "
+            "judge_client) via composition.bridge.build_agent_sdk_seams and "
+            "threads it through every trial. Needs the optional "
+            "`claude-agent-sdk` extra installed."
         ),
+    )
+    parser.add_argument(
+        "--repos-dir",
+        type=str,
+        default=None,
+        help=(
+            "directory to use for per-trial repos instead of a temp dir; "
+            "created if missing and NOT auto-deleted, so failed trials can "
+            "be inspected (default: a fresh TemporaryDirectory that is "
+            "removed on exit)"
+        ),
+    )
+    parser.add_argument(
+        "--no-significance",
+        action="store_true",
+        help="skip the significance block (Wilcoxon / bootstrap CI / MDE)",
     )
     args = parser.parse_args()
     n_trials = args.n_trials
@@ -177,29 +194,27 @@ def main() -> None:
     if inserted:
         print(f"seeded {inserted} talents\n")
 
-    # v1.5 ANTI-OVERFIT-1: opt-in live-model bridge. Default path
-    # (no --use-claude-code) is byte-identical to the v0.9.2 harness;
-    # the bridge seams are None and run_multi_trial threads them as
-    # such. With --use-claude-code, every trial routes through
-    # ClaudeCodeCaller (talents, signature, matcher, judge_diff).
+    # Default path: the bridge seams are None and run_multi_trial threads
+    # them as such, byte-identical to the v0.9.2 harness. With --agent-sdk,
+    # every trial's compose_and_run + optional judge_diff path runs through
+    # AgentSdkCaller via the production bridge seams (mirrors run_multi_trial).
     llm_factory = None
     signature_client = None
     matcher_client = None
     signature_cache = None
     judge_client = None
-    if args.use_claude_code:
-        from liquid_org.composition.bridge import build_claude_code_seams
-        seams = build_claude_code_seams("opus")
+    if args.agent_sdk:
+        from liquid_org.composition.bridge import build_agent_sdk_seams
+        seams = build_agent_sdk_seams("opus")
         llm_factory = seams["llm_factory"]
         signature_client = seams["signature_client"]
         matcher_client = seams["matcher_client"]
         signature_cache = seams["signature_cache"]
         judge_client = seams["judge_client"]
-        print("=== mode: claude -p bridge (live Opus) ===")
+        print("=== mode: agent-sdk bridge (live Opus, tool-using) ===")
 
-    with tempfile.TemporaryDirectory(prefix="liquid-calibrated-") as tmp:
-        repos_dir = Path(tmp)
-        records = run_multi_trial(
+    def _run(repos_dir: Path):
+        return run_multi_trial(
             tasks,
             engine=engine,
             repos_dir=repos_dir,
@@ -211,6 +226,15 @@ def main() -> None:
             judge_client=judge_client,
             progress=print,
         )
+
+    if args.repos_dir:
+        repos_dir = Path(args.repos_dir)
+        repos_dir.mkdir(parents=True, exist_ok=True)
+        print(f"=== repos dir: {repos_dir} (persisted, not auto-deleted) ===")
+        records = _run(repos_dir)
+    else:
+        with tempfile.TemporaryDirectory(prefix="liquid-calibrated-") as tmp:
+            records = _run(Path(tmp))
 
     if not args.quiet:
         print(trial_records_to_table(records))
@@ -244,6 +268,25 @@ def main() -> None:
         arrow = "↑" if delta > 0.01 else ("↓" if delta < -0.01 else "·")
         print(f"  {task_key:<30}  {arrow} {delta:+.3f}")
 
+    # COST-AXIS (2026-06-12 sweep): "same quality, fewer tokens" is the
+    # cheapest measurable retrieval win (SCALE, arXiv:2601.11147) — a
+    # negative delta here with a null quality lift above is still a
+    # real, reportable result. DIAGNOSTIC only; selection never reads
+    # cost.
+    print("\n=== cost (ON − OFF mean LLM tokens per trial) ===")
+    for task_key, modes in summary.items():
+        on_tok = modes.get("on", {}).get("mean_llm_total_tokens")
+        off_tok = modes.get("off", {}).get("mean_llm_total_tokens")
+        if on_tok is None or off_tok is None:
+            print(f"  {task_key:<30}  · (no signal)")
+            continue
+        tok_delta = on_tok - off_tok
+        arrow = "↓" if tok_delta < 0 else ("↑" if tok_delta > 0 else "·")
+        print(
+            f"  {task_key:<30}  {arrow} {tok_delta:+9.0f} tok  "
+            f"(ON {on_tok:.0f} vs OFF {off_tok:.0f})"
+        )
+
     if lifts:
         avg = sum(lifts) / len(lifts)
         positive = sum(1 for x in lifts if x > 0.01)
@@ -251,59 +294,32 @@ def main() -> None:
         print(f"\n  aggregate mean lift: {avg:+.3f}  "
               f"(positive: {positive}/{len(lifts)}, negative: {negative}/{len(lifts)})")
 
-        # v0.9.2 (Statistical reviewer P0 #1): significance test +
-        # bootstrap CI + min_detectable_effect so the operator can
-        # distinguish "no lift" from "no power to detect lift."
-        # Pre-v0.9.2 the report stopped at the bullet-count line above.
-        from liquid_org.feedback.significance import (
-            bootstrap_ci,
-            min_detectable_effect,
-            paired_wilcoxon,
-        )
-        # Wilcoxon needs the paired ON/OFF score lists, not per-task
-        # deltas. Reconstruct them from the cell summary.
-        on_scores: list[float] = []
-        off_scores: list[float] = []
-        for _task_key, modes in summary.items():
-            on_mean = modes.get("on", {}).get("mean_raw_composite")
-            off_mean = modes.get("off", {}).get("mean_raw_composite")
-            if on_mean is None or off_mean is None:
-                continue
-            on_scores.append(on_mean)
-            off_scores.append(off_mean)
-        if len(on_scores) >= 2:
-            try:
-                wx = paired_wilcoxon(on_scores, off_scores)
-                ci = bootstrap_ci(lifts, alpha=0.10, seed=42)
-                mde = min_detectable_effect(
-                    n=len(on_scores), alpha=0.10, power=0.80,
-                    sigma=(
-                        # Empirical stddev of the paired diffs as a
-                        # plausible sigma estimate. If lifts list is
-                        # tiny / identical, use a default 0.15.
-                        (
-                            sum((x - avg) ** 2 for x in lifts)
-                            / max(len(lifts) - 1, 1)
-                        ) ** 0.5
-                        if len(lifts) >= 2 else 0.15
-                    ),
+        if not args.no_significance:
+            # v0.9.2 (Statistical reviewer P0 #1): paired Wilcoxon + bootstrap
+            # CI + MDE so the operator can tell "no lift" from "no power to
+            # detect it". Shared with run_multi_trial via
+            # feedback.significance.format_lift_significance — which also fixes
+            # two latent issues in the old inline copy: the "90%%" CI-label
+            # typo, and computing the CI on the (0.0-padded) `lifts` list while
+            # the Wilcoxon used the filtered pairs (inconsistent N). Reconstruct
+            # the paired ON/OFF score lists from the cell summary, skipping
+            # one-sided tasks so a missing mode can't fabricate a pair.
+            from liquid_org.feedback.significance import format_lift_significance
+            on_scores: list[float] = []
+            off_scores: list[float] = []
+            for _task_key, modes in summary.items():
+                on_mean = modes.get("on", {}).get("mean_raw_composite")
+                off_mean = modes.get("off", {}).get("mean_raw_composite")
+                if on_mean is None or off_mean is None:
+                    continue
+                on_scores.append(on_mean)
+                off_scores.append(off_mean)
+            print()
+            print(
+                format_lift_significance(
+                    on_scores, off_scores, axis_label="aggregate composite"
                 )
-                print(
-                    f"\n  significance (v0.9.2):\n"
-                    f"    paired Wilcoxon: W={wx.statistic}, "
-                    f"p={wx.p_value:.3f}, n_effective={wx.n_effective}\n"
-                    f"    90%% bootstrap CI on mean lift: "
-                    f"[{ci.low:+.3f}, {ci.high:+.3f}] "
-                    f"(point: {ci.point_estimate:+.3f})\n"
-                    f"    min detectable effect at N={len(on_scores)}, "
-                    f"alpha=0.10, power=0.80: {mde:.3f}\n"
-                    f"    (interpretation: if |observed lift| < MDE, "
-                    f"'null' means 'no power' not 'no effect.')"
-                )
-            except (ValueError, ZeroDivisionError) as exc:
-                print(
-                    f"\n  (significance test skipped: {exc})"
-                )
+            )
 
     elapsed = time.monotonic() - start_time
     print(f"\ntotal wall-clock: {elapsed:.1f}s")

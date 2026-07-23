@@ -32,7 +32,7 @@ def _parse(value: str | None, *, default: bool) -> bool:
 # NOT invoke `extract_subteam`; the composer falls through to
 # bandit + mutator paths only. Default OFF until the v1.2-m1.1
 # fix bundle + independence-eval signals clear (see
-# `references/v1_2_adversarial_review_synthesis.md` strategy B).
+# design notes strategy B).
 EXTRACTOR_ENABLED_ENV = "LIQUID_V1_2_EXTRACTOR_ENABLED"
 
 

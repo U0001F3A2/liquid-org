@@ -1,19 +1,65 @@
 # liquid-org
 
-A self-evolving multi-agent framework. The system composes agent
-orgs that produce patches, grades them against a real test suite,
-gates them through a circuit-breaker, and merges them — without a
-human in the inner loop. It runs three task streams in parallel
-(self-modification, toy refactor calibration, real-OSS bug-fix) so
-the matcher never overfits to any one of them.
+**The memory layer for agent orchestration.** liquid-org composes a
+team of agents for a task, grades the result against a real test
+suite, and records *which team worked* — so good teams get retrieved
+and reused on similar future tasks. It's the cross-task learning loop
+that LangGraph, CrewAI, and Claude's own Agent Teams don't have: they
+compose a team per run; liquid-org remembers which one was worth
+keeping.
 
-The **MVP is `liquid-org` evolving itself while evolving itself**:
-the self-mod loop produces patches to this codebase, graded by
-this repo's own test suite. The real-repo arm dispatches against
-external Python OSS projects with pinned commit SHAs and pinned
-failing tests; the system's bug-fix proposer drafts diffs, the
-M3.2 grader runs them in an isolated git worktree, and the M5.2
-drift detector watches for matcher-overfitting across runs.
+![compose-org demo](./docs/demo/compose-org.gif)
+
+> The same task, composed two ways: **fresh** assembly picks a
+> 5-talent hub-and-spoke; **with the evolved pool** liquid-org
+> retrieves a proven, leaner 4-talent team that scored well before.
+> (Real `liquid-org plan` output — model-free, zero cost. Regenerate
+> with [`scripts/demo/`](./docs/demo/).)
+
+## Install (Claude Code plugin)
+
+```text
+/plugin marketplace add U0001F3A2/liquid-org
+/plugin install liquid-org@liquid-org
+```
+
+Then invoke the **compose-org** skill on a task. Standalone CLI:
+`pip install "git+https://github.com/U0001F3A2/liquid-org.git"`
+(Python ≥3.12) → `liquid-org -h` (`plan` / `compose` / `record`).
+
+## Use it from your framework
+
+liquid-org is the memory layer, not another orchestrator — `plan` (model-free)
+hands you a topology + per-role personas; *your* runtime runs them; `record`
+feeds the grade back. Same pattern everywhere: **agent per `step`, wire per
+`edges`, then `record`**. Runnable, model-free examples for Claude Code,
+LangGraph, CrewAI, AutoGen, the OpenAI Agents SDK, and any CLI consumer are in
+[docs/integrations/](./docs/integrations/) (+ [`examples/`](./examples/)).
+
+## What's different — who learns the team?
+
+| | composes a team | grades the outcome | **learns which team works across tasks** |
+|---|:---:|:---:|:---:|
+| LangGraph / CrewAI / AutoGen | ✓ (hand-defined) | — | — |
+| Claude Agent Teams / SDK subagents | ✓ | — | — |
+| **liquid-org** | ✓ | ✓ (ruff+pytest+AST+judge) | ✓ (retrieval + Thompson over graded orgs) |
+
+No production framework learns team composition from past runs —
+re-verified mid-2026 across LangGraph, CrewAI, AG2, OpenAI Agents
+SDK, and Claude Agent Teams. That cross-task learning loop is what
+liquid-org adds on top of orchestration you may already use.
+
+## When *not* to use it
+
+A team is overkill for trivial, single-step edits — a single agent is
+cheaper and just as good. liquid-org composes the **simplest** org
+that fits the task signature (often a plain linear chain) and escalates
+topology only when retrieved evidence supports it. On easy/uniform
+tasks the honest measured *quality* lift is ≈0; the real win there is
+**fewer tokens at equal quality**, and the harness is built to tell
+you which case you're in — a frozen frozen metric plus paired
+significance (Wilcoxon + bootstrap CI + MDE) and an ON−OFF cost axis,
+never a vanity number. See [EVAL_METHODOLOGY](./references/EVAL_METHODOLOGY.md).
 
 **New here?** Start with [ONBOARDING.md](./ONBOARDING.md) (module
 map + terminology + "how to add a new X" recipes). For per-version
@@ -36,7 +82,8 @@ diffs see [CHANGELOG.md](./CHANGELOG.md).
 | Security | clone_url allowlist + subprocess env scrub + proposer prompt sanitization (v0.9.1) |
 | CLIs | `liquid-org-rollback`, `liquid-org-lifecycle`, `liquid-org-promote` (v1.3 buffer/promote/lifecycle CLIs) |
 
-**Test suite:** 843 passing as of v1.4-m9.1 (52 test files, ~18.3K LOC of tests).
+**Test suite:** 1,268 passing (fully hermetic — `pytest -q` injects fake
+LLMs, no network/credentials needed).
 
 ## Quickstart
 
@@ -103,7 +150,7 @@ liquid_org/                  importable package (~21K LOC)
   config/feature_flags.py    env-var gates
 
 scripts/                     ~14 entry points after v1.4-m1 cleanup
-references/data/             company-template catalog (loaded at import)
+references/                  evaluation methodology + reference data
 contracts/                   4 component contracts (schema, invariants)
 tests/                       843-test pytest suite
 liquid_artifacts/            gitignored; per-graph execution traces
@@ -154,4 +201,7 @@ so one broken stream doesn't disable the invariant for all.
 | v1.3-m6.2 | deferred (post-v1.4) | Wire reflector + inventor into orchestrator so candidate buffer fills with real data |
 | v1.3-m6.3 | deferred (post-v1.4) | Human-review promotion gate (user is the held-out signal until a frozen task suite exists) |
 
-See [CHANGELOG.md](./CHANGELOG.md) for the per-version history.
+For the full risk view across v1.2 + v1.3 see
+design notes.
+For superseded design docs see
+design notes.

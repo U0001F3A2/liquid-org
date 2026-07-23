@@ -35,7 +35,7 @@ bridge mode is on with no factory, the critic returns a non-veto
 pass-through (not a fail-closed veto like the judge).
 
 Tests inject a fake `LLMCaller`; production calls go through the same
-client seam the caller threads in (typically a `ClaudeCodeCaller` on the
+client seam the caller threads in (typically an `AgentSdkCaller` on the
 bridge, or an `AnthropicCaller` off it).
 """
 

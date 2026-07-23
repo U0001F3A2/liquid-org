@@ -3,7 +3,7 @@
 The v1.1-m3 reflector returns `TopologySuggestion` objects and the
 v1.1-m4 inventor returns `TalentProposal` objects. Both are pure
 function output: the moment the caller stops holding the return
-value, the suggestion is gone. The hermes synthesis exposed this
+value, the suggestion is gone. The internal analysis exposed this
 as the architectural gap blocking any continuous self-evolution.
 
 This module is the destination. Suggestions get persisted (SQLite

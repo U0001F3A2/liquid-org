@@ -1,6 +1,6 @@
 """v0.9 real-repo bug-fix infrastructure.
 
-Per `references/v0.9_design.md` shape (b): the system composes against
+Per design notes shape (b): the system composes against
 external Python repositories (not toy fixtures) where a specific test is
 known to fail at a pinned commit SHA, produces a patch, and is graded
 on whether the bug-repro test goes red→green and the regression-subset

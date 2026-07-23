@@ -21,18 +21,13 @@ liquid-org/
 ├── liquid_org/          Importable package; this is the system itself.
 ├── tests/               Pytest suite — 843 tests; injects fake LLMCallers; fully hermetic.
 ├── scripts/             Entry points + CLI demos + dogfood drivers.
-├── references/          Design docs (active in references/, superseded in archive/).
-│   ├── papers/          26 academic PDFs + BIBLIOGRAPHY.md reading guide.
-│   ├── archive/         Superseded design docs by milestone (v0.9, v1.0, v1.1, v1.2).
-│   ├── INDEX.md         Doc index — start here.
-│   ├── ARCHIVE.md       What's archived + why-superseded.
-│   ├── RISK_REGISTER.md Consolidated v1.2+v1.3 risk register.
-│   ├── NOTES.md         Deep-dive notes on the 7 must-read papers.
+├── references/          Reference material.
+│   ├── data/            Company-template catalog + calibration data.
 │   └── EVAL_METHODOLOGY.md  Judge + grader methodology.
 ├── contracts/           Four component contracts (schema, invariants). Don't touch lightly.
 ├── liquid_artifacts/    Gitignored. Per-graph execution traces from dogfood runs.
 ├── README.md            Top-level overview + quickstart.
-├── CHANGELOG.md         Per-version diffs (v0.x through v0.9.1 maintained; v1.x narrative is in commits + RISK_REGISTER).
+├── CHANGELOG.md         Per-version diffs (v0.x through v0.9.1 maintained; v1.x narrative is in the commit history).
 ├── pyproject.toml       Deps + console_scripts entry points (`liquid-org-rollback` etc.).
 └── alembic.ini          SQLAlchemy migration config.
 ```
@@ -184,8 +179,7 @@ liquid_org/
 
 1. Add a `TalentSeed` dict to `liquid_org/talents/seeds.py` —
    prefix the id with `t-`, default `model_preference` to
-   `claude-opus-4-7` (see
-   `~/.claude/projects/.../memory/talent-model-preference.md`).
+   `claude-opus-4-7` (the talent substrate favors a capable reasoning model).
 2. Add the talent's role to whatever seed topology references it
    (`liquid_org/orgs/seeds.py`) OR rely on the v1.2 extractor +
    add a `talent_id_hint` to a `CompanyRole` in
@@ -203,8 +197,7 @@ liquid_org/
    template entry following the existing YAML shape (v1.4-m8 moved
    the templates out of Python; `companies.py` is now just the
    dataclass schema + the loader call). Use human-readable role
-   labels (NOT insider jargon — see
-   `~/.claude/projects/.../memory/template-role-naming.md`; the
+   labels (NOT insider jargon; this is the
    reason `pod_*` got renamed to `quant_*` in v1.2-m1.6).
    For a NEW named-constant export
    (e.g. `MY_NEW_COMPANY = template_by_name("my_new_company")`),
@@ -232,9 +225,8 @@ The pattern is the same across all prompt registries
    anchors — calibration provenance is stored in `raw_outcome.
    judge_verdict.prompt_version` and the older version must
    remain importable.
-4. Add a calibration entry (e.g. via
-   `scripts/judge_calibration.py`) so the new version has on-file
-   baseline performance.
+4. Add a calibration entry (via the judge calibration tooling) so the
+   new version has on-file baseline performance.
 
 ### A new test file
 
@@ -249,12 +241,10 @@ The pattern is the same across all prompt registries
 
 ### A new milestone
 
-This project's milestones follow the practice memory at
-`~/.claude/projects/.../memory/adversarial-review-on-milestone.md`:
+This project's milestones follow a fixed practice:
 **5 parallel adversarial reviewers per milestone**, each from one
 of {compounding errors, Goodhart's law, distribution drift,
-anti-overfit/closed-loop, rollback cost}. The synthesis lands at
-`references/v<X>_adversarial_review_synthesis.md`; the fix bundle
+anti-overfit/closed-loop, rollback cost}. The fix bundle
 that addresses Sev-1 findings ships as `v<X>-m<N>.1` (e.g. the
 v1.3-m6.1 fix bundle pattern).
 
@@ -297,5 +287,6 @@ Examples in commit log:
 - `v1.4-m2` = the m2 references-archive milestone of the v1.4
   cleanup era
 
-CHANGELOG.md is maintained through v0.9.1; the v1.x cleanup and
-later work are summarized there and in the module docstrings.
+The full per-milestone history is in commit messages, not in
+CHANGELOG.md (which is maintained through v0.9.1 only — the v1.x
+narrative is in `git log --oneline` + design notes).

@@ -39,7 +39,7 @@ from liquid_org.security import (
     "https://github.com/user_with_underscores/repo123",
     # file:// for test fixtures (absolute path)
     "file:///tmp/some-fixture/repo",
-    "file:///Users/operator/Desktop/projects/liquid-org/test-fixtures/x",
+    "file:///opt/liquid-org/test-fixtures/x",
 ])
 def test_validate_clone_url_accepts_allowlisted_forms(url):
     """Pass cases: valid GitHub HTTPS or absolute file:// URLs."""

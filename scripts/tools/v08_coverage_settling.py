@@ -14,7 +14,7 @@ How it works:
   2. For each, recover the (task description, patch.diff) pair from
      `signature.json` + `patch.diff`.
   3. Match the description against the known task fixtures in
-     `scripts/run_multi_trial.py::TASKS` (and CANDIDATE_TASKS, both
+     `scripts/tools/run_multi_trial.py::TASKS` (and CANDIDATE_TASKS, both
      loaded from the module). When a match is found, bootstrap a fresh
      tmp repo via the task's `bootstrap=` callable, apply the patch,
      run pytest under coverage, compute `coverage_changed_lines`.
@@ -28,7 +28,7 @@ self-mod replay by checking out the parent commit + applying the patch
 + running the tests/ suite under coverage.
 
 Run from the repo root:
-  python scripts/v08_coverage_settling.py
+  python scripts/tools/v08_coverage_settling.py
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ def _load_tasks_from_main_repo() -> list:
     that's the task universe we replay against. Returns a flat list of
     DogfoodTask instances.
     """
-    main_repo = Path(__file__).resolve().parents[2]
+    main_repo = Path("/path/to/liquid-org")
     tasks_path = main_repo / "scripts" / "tools" / "run_multi_trial.py"
     spec = importlib.util.spec_from_file_location("_multi_trial", tasks_path)
     if spec is None or spec.loader is None:
@@ -200,7 +200,9 @@ def _replay_one(graph_dir: Path, tasks: list) -> tuple[str, float | None]:
 
 
 def main() -> None:
-    artifacts_root = Path(__file__).resolve().parents[2] / "liquid_artifacts"
+    artifacts_root = (
+        Path("/path/to/liquid-org/liquid_artifacts")
+    )
     if not artifacts_root.exists():
         print(f"artifacts root not found: {artifacts_root}", file=sys.stderr)
         sys.exit(1)

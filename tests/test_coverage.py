@@ -18,6 +18,7 @@ from pathlib import Path
 from textwrap import dedent
 
 from liquid_org.eval.coverage import (
+    _intersect_coverage,
     _is_executable_line,
     compute_coverage_changed_lines,
     parse_added_lines,
@@ -569,3 +570,21 @@ def test_gate_decision_threshold_is_configurable():
         )
         is None
     )
+
+
+def test_intersect_coverage_normalizes_dotfile_path_prefix():
+    """Regression: key normalization used lstrip('./'), which strips ANY
+    leading '.'/'/' run — so a dotfile path './.hidden/mod.py' became
+    'hidden/mod.py', the lookup missed, and every added line was miscounted
+    as unhit (fraction 0.0). removeprefix('./') strips only the prefix."""
+    report = {"files": {"./.hidden/mod.py": {"executed_lines": [1, 2, 3]}}}
+    added = {".hidden/mod.py": {1, 2}}
+    # Both added lines are executed → 1.0. Under the lstrip bug this was 0.0.
+    assert _intersect_coverage(report, added) == 1.0
+
+
+def test_intersect_coverage_plain_relative_prefix_still_normalized():
+    """The common './pkg/x.py' case keeps working (prefix stripped once)."""
+    report = {"files": {"./pkg/x.py": {"executed_lines": [10]}}}
+    added = {"pkg/x.py": {10, 11}}
+    assert _intersect_coverage(report, added) == 0.5  # 1 of 2 added lines hit

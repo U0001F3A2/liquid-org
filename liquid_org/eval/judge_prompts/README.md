@@ -39,12 +39,11 @@ Why this is non-negotiable:
    (what failure mode does the new few-shot target? what new traffic
    class motivated it?).
 3. Register it in `__init__.py`'s `_REGISTRY` and bump `LATEST`.
-4. Run `scripts/judge_calibration.py` and verify the new version is
+4. Run the judge calibration tooling and verify the new version is
    still >=18/20 on the v1 calibration set (gate the regression).
    Extend the calibration set if the new version targets new traffic
    the existing set doesn't cover.
-5. Commit calibration results to `judge_calibration_results.json`
-   alongside the code change. CHANGELOG entry under `[Unreleased]`.
+5. Commit calibration results alongside the code change. CHANGELOG entry under `[Unreleased]`.
 
 ## Calibration provenance
 

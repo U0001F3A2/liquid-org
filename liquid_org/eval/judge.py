@@ -174,8 +174,8 @@ def _default_client() -> "LLMCaller":
     drift-1 (v1.5 bridge contract): this is the PROVEN 401 site under
     Claude-Code OAuth tokens (sk-ant-oat...). The AnthropicCaller below
     rejects those credentials at __init__ / first call. Any caller that
-    is on the `--use-claude-code` bridge path MUST pass an explicit
-    `client=` (typically a `ClaudeCodeCaller(json_only=True)`) to
+    is on a live-model bridge path MUST pass an explicit
+    `client=` (typically an `AgentSdkCaller(json_only=True)`) to
     `judge_diff`; falling through to this default will 401 the very
     first auto-merge attempt. The seam set wired by callers like
     `scripts/self_evolve_loop.py` and `scripts/tools/self_mod_attempt.py`

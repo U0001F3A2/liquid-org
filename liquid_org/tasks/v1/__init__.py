@@ -5,7 +5,7 @@
   M3: spec_synthesizer.py (deferred)
   M4: validate_spec_candidate.py (deferred)
   M5: ../../scripts/v1_refresh_registry.py (deferred)
-  M6: threat_model.md (deferred — design doc, not code)
+  M6: design notes (deferred — design doc, not code)
 
 Each milestone adds its own module here without touching the
 v0.9 surface (`liquid_org/real_repo/*`). The pipeline composes

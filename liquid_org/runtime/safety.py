@@ -208,6 +208,16 @@ class UsageTracker:
         if dollars > cap_usd:
             raise BudgetExceededError(dollars_spent=dollars, cap_usd=cap_usd)
 
+    def totals(self) -> tuple[int, int, float]:
+        """Thread-safe snapshot of (input_tokens, output_tokens, dollars).
+
+        Callers that want PER-RUN usage (e.g. the dogfood cost axis)
+        snapshot before and after the run and diff — valid under the
+        sequential dogfood harness; parallel-trial dispatch would need
+        per-worker trackers (see module docstring)."""
+        with self._lock:
+            return (self.input_tokens, self.output_tokens, self.dollars)
+
     def reset(self) -> None:
         """Zero the tracker. Tests use this between cases; production
         runs typically only call reset() once at CLI startup."""

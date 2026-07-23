@@ -63,7 +63,7 @@ def create_all(engine: Engine) -> None:
     from liquid_org.talents import schema as _t  # noqa: F401
     from liquid_org.orgs import schema as _o  # noqa: F401
     # v1.3-m1: candidate buffer tables for reflector + inventor
-    # output persistence (per `references/hermes_synthesis.md`
+    # output persistence (per design notes
     # architectural-gap finding).
     from liquid_org.feedback import (  # noqa: F401
         candidate_buffer_schema as _cb,

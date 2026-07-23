@@ -123,6 +123,7 @@ def revert_self_mod(
     repo_root: Path,
     ledger_path: Path,
     dry_run: bool = False,
+    json_output: bool = False,
 ) -> int:
     """Resolve + revert a self-mod by `target`. Returns a process exit
     code (0 = success / dry-run, non-zero = resolution or git failure).
@@ -148,6 +149,20 @@ def revert_self_mod(
             file=sys.stderr,
         )
         return 3
+
+    if dry_run and json_output:
+        print(
+            json.dumps(
+                {
+                    "target": target,
+                    "task_key": task_key,
+                    "graph_id": graph_id,
+                    "pre_merge_sha": rec.get("pre_merge_sha"),
+                    "post_merge_sha": post_sha,
+                }
+            )
+        )
+        return 0
 
     print("self_mod_revert plan:")
     print(f"  target arg:      {target}")
@@ -194,6 +209,11 @@ def main(argv: list[str] | None = None) -> int:
         help="print the resolved plan without touching git or the DB",
     )
     parser.add_argument(
+        "--json",
+        action="store_true",
+        help="with --dry-run, print the resolved plan as a single JSON object",
+    )
+    parser.add_argument(
         "--ledger",
         default=None,
         help=(
@@ -220,6 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         repo_root=REPO_ROOT,
         ledger_path=ledger_path,
         dry_run=args.dry_run,
+        json_output=args.json,
     )
 
 

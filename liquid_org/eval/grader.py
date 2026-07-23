@@ -26,7 +26,7 @@ v0.7 (grader-continuous, unmerged): in addition to the binary `ruff_ok` /
 both tools so the recorder can derive *continuous* per-trial signals
 alongside the v0.1-frozen binary composite. The binary fields and the
 v0.1 composite formula are unchanged — the continuous fields are
-additive. See `pre_registration_v0_7.md` for the motivation (signal
+additive. See `references/EVAL_METHODOLOGY.md` for the motivation (signal
 swing within noise band on 4-bucket discrete composite).
 
 v0.8 (grader-axes, both arms shipped together):

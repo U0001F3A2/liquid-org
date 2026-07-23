@@ -114,7 +114,7 @@ class SelfModTask:
     if no test imports the target's module path, the coverage subprocess
     measures zero executed lines and the gate's `vacuous` tag fires —
     even on completely legitimate diffs. The 5 historical self-mod
-    commits on main (5677e8b..bb46c27) all targeted `scripts/*.py`,
+    commits on main all targeted `scripts/*.py`,
     which `pytest tests/` never imports; they only merged because they
     predate the gate. With the gate live, the next run would refuse
     every one of them and trip the 3-strike circuit breaker.

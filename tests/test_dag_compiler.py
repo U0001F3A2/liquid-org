@@ -193,3 +193,116 @@ def test_make_initial_state_for_dag_returns_orgstate_shape():
     assert state["messages"] == []
     assert state["artifacts"] == {}
     assert "planner_brief" not in state
+
+
+# ---------------------------------------------------------------------------
+# DAG state accumulation — the behavior the prior tests never INVOKED, which
+# let a missing-reducer bug ship (single-element node updates replaced the
+# message/artifact keys on the no-reducer OrgState).
+# ---------------------------------------------------------------------------
+
+
+def _dag_callers(members, slots, *, capture=None):
+    """Per-slot callers returning a label-tagged output; optionally record the
+    prompt each slot received into `capture[label]`."""
+    out = {}
+    for s in slots:
+        def _mk(lbl):
+            def _c(prompt, *, model=None):
+                if capture is not None:
+                    capture[lbl] = prompt
+                return f"OUT::{lbl}"
+            return _c
+        out[members[s.label]["id"]] = _mk(s.label)
+    return out
+
+
+def test_dag_sequential_chain_accumulates_all_messages_and_artifacts():
+    """Regression: a sequential reader->proposer->runner DAG used to end with
+    ONLY the runner's message/artifact, because each node's single-element
+    update replaced the reducer-less OrgState key. DagOrgState accumulates."""
+    pool = list(SEED_TALENTS)
+    slots = (
+        SeedSlot(label="reader", role_hint="code-reader"),
+        SeedSlot(label="proposer", role_hint="refactor-proposer"),
+        SeedSlot(label="runner", role_hint="test-runner"),
+    )
+    edges = (
+        SeedEdge("reader", "proposer", "handoff"),
+        SeedEdge("proposer", "runner", "handoff"),
+    )
+    topo = SeedTopology(name="seq-dag", description="t", slots=slots, edges=edges)
+    members = _members_by_role(pool, slots)
+    app = compile_dag_org(topo, members, _dag_callers(members, slots))
+    final = app.invoke(make_initial_state_for(topo, "task"))
+    assert sorted(m["node_label"] for m in final["messages"]) == [
+        "proposer", "reader", "runner",
+    ]
+    assert len(final["artifacts"]) == 3
+
+
+def test_dag_fan_in_runs_and_aggregator_sees_all_upstream():
+    """Regression: the canonical PARALLEL_FAN_IN topology (data -> 4 parallel
+    analysts -> 1 aggregator) used to raise InvalidUpdateError at invoke time
+    because the reducer-less OrgState rejected the concurrent analyst writes.
+    With DagOrgState's reducers it runs, every analyst's output accumulates,
+    and the aggregator's prompt (it reads state['messages']) sees ALL four
+    analysts — not just whichever wrote last."""
+    pool = list(SEED_TALENTS)
+    slots = PARALLEL_FAN_IN.slots
+    members = _members_by_role(pool, slots)
+    seen: dict[str, str] = {}
+    app = compile_dag_org(
+        PARALLEL_FAN_IN, members, _dag_callers(members, slots, capture=seen)
+    )
+    final = app.invoke(make_initial_state_for(PARALLEL_FAN_IN, "task"))
+    # No InvalidUpdateError; every slot's output reached the final state.
+    labels = {m["node_label"] for m in final["messages"]}
+    assert labels == {s.label for s in slots}
+    assert len(final["artifacts"]) == len(slots)
+    # The aggregator cross-references EVERY analyst, not just the last writer.
+    for analyst in ("chart", "fundamentals", "on_chain", "risk"):
+        assert f"OUT::{analyst}" in seen["aggregator"], (
+            f"aggregator prompt missing upstream {analyst}"
+        )
+
+
+def test_dag_multi_independent_source_fan_in_runs_each_node_once():
+    """Regression: a topology with MULTIPLE INDEPENDENT SOURCES (>1 slot
+    with no inbound ordering edge) feeding one shared downstream used to
+    give a START edge only to order[0] and fall-through-chain the other
+    source(s) after the previous topo node. That wrongly sequentialized
+    an independent source AND double-ran the shared downstream (it fired
+    once per inbound chain that arrived in a separate superstep).
+
+    Here reader AND proposer both handoff to runner: both are true
+    sources, so both must start from START and run in the same superstep;
+    runner must fan them in EXACTLY ONCE while seeing BOTH upstreams."""
+    pool = list(SEED_TALENTS)
+    slots = (
+        SeedSlot(label="reader", role_hint="code-reader"),
+        SeedSlot(label="proposer", role_hint="refactor-proposer"),
+        SeedSlot(label="runner", role_hint="test-runner"),
+    )
+    edges = (
+        SeedEdge("reader", "runner", "handoff"),
+        SeedEdge("proposer", "runner", "handoff"),
+    )
+    topo = SeedTopology(
+        name="multi-source-fan-in", description="t", slots=slots, edges=edges
+    )
+    members = _members_by_role(pool, slots)
+    seen: dict[str, str] = {}
+    app = compile_dag_org(topo, members, _dag_callers(members, slots, capture=seen))
+    final = app.invoke(make_initial_state_for(topo, "t"))
+    node_labels = [m["node_label"] for m in final["messages"]]
+    # Every node runs EXACTLY ONCE — no duplicate node_labels (the
+    # double-run bug surfaced as 'runner' twice).
+    assert len(node_labels) == len(slots)
+    assert len(node_labels) == len(set(node_labels))
+    assert sorted(node_labels) == ["proposer", "reader", "runner"]
+    assert len(final["artifacts"]) == len(slots)
+    # The aggregator (runner) fans in BOTH independent sources, not just
+    # whichever the old fall-through chain happened to sequentialize first.
+    assert "OUT::reader" in seen["runner"]
+    assert "OUT::proposer" in seen["runner"]

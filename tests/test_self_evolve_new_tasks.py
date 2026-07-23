@@ -1,15 +1,16 @@
-"""v0.9.2 backlog batch — pins the NEW self-evolution tasks as genuine work.
+"""v0.9.2 backlog batch — structural guards for the self-evolution tasks.
 
-The 8 historical `SelfModTask`s in `scripts/self_evolve_loop.py` are all
-predicate-true (their CLI flags already landed on main), so the gated
-auto-merge loop had no work left. This batch adds 6 new tasks targeting
-REAL gaps in sibling CLIs. These tests pin the contract that makes the
-batch real work for the next run:
+The 8 historical `SelfModTask`s in `scripts/self_evolve_loop.py` were all
+predicate-true (their CLI flags already landed on main). This batch added
+6 new tasks targeting REAL gaps in sibling CLIs — and as of the
+in-session-subagent evolution run those 6 have ALSO landed (predicate-true),
+so the gated backlog is once again exhausted. These tests pin the contract:
 
   - the registry actually grew (>= 12) and every task key is unique;
-  - every NEW task's predicate currently returns False against the live
-    REPO_ROOT — i.e. the needle is genuinely absent today, so there IS
-    work to do (a predicate that's already True would be a no-op task);
+  - the v0.9.2 batch keys are present and have LANDED (predicate-true) —
+    a regression guard that the merged flags stay on main. When fresh
+    tasks are added to the backlog, assert THEY are predicate-False at
+    addition time (genuine work) before relying on this guard;
   - every task (old and new) has a non-empty description + a callable
     predicate.
 
@@ -66,18 +67,18 @@ def test_every_task_has_description_and_callable_predicate() -> None:
         assert t.target_files, f"task {t.key!r} has no target_files"
 
 
-def test_new_tasks_are_genuine_work_predicate_false_today() -> None:
-    """Each NEW task's predicate must be False against the live repo: the
-    needle isn't present yet, so the loop has real work to do. A True here
-    means the improvement already landed and the task is a no-op — fix the
-    task (pick a still-absent needle) rather than asserting around it."""
+def test_v092_batch_has_landed_predicate_true_today() -> None:
+    """The v0.9.2 batch was genuine work when added (each needle absent), and
+    the in-session-subagent evolution run merged all 6 — so every key's
+    predicate is now True against the live repo. This is a regression guard
+    that the merged flags stay on main; a False here means a landed flag was
+    reverted. (When a NEW batch is added, gate it with the inverse assertion —
+    predicate-False at addition time — so no-op tasks can't slip in.)"""
     by_key = {t.key: t for t in TASKS}
-    already_done = []
-    for key in sorted(_NEW_TASK_KEYS):
-        task = by_key[key]
-        if task.predicate(REPO_ROOT):
-            already_done.append(key)
-    assert not already_done, (
-        "these NEW tasks are already predicate-true (no work left) — "
-        f"pick a still-absent needle: {already_done}"
+    not_landed = sorted(
+        key for key in _NEW_TASK_KEYS if not by_key[key].predicate(REPO_ROOT)
+    )
+    assert not not_landed, (
+        "these v0.9.2 flags were merged but their predicate is now False — "
+        f"a landed self-mod flag appears to have been reverted: {not_landed}"
     )

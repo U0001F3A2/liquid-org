@@ -6,7 +6,7 @@ Create Date: 2026-05-27 14:00:00.000000
 
 Adds two append-mostly tables that give the v1.1-m3 reflector +
 v1.1-m4 inventor a persistent destination — without this they're
-test-only modules (per `references/hermes_synthesis.md`):
+test-only modules (per design notes):
 
   - `candidate_topology_suggestions` — TopologySuggestion records
     keyed by run_id + source. Status lifecycle: pending → promoted

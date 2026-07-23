@@ -3,7 +3,7 @@
 The v1.1-m3 reflector returns TopologySuggestions and the v1.1-m4
 inventor returns TalentProposals — pure-function output that
 EVAPORATES the moment the caller stops holding it. The hermes-agent
-synthesis (`references/hermes_synthesis.md`) exposed this as the
+synthesis (design notes) exposed this as the
 architectural gap that blocks any continuous self-evolution loop.
 
 This module defines the persistent buffer where those suggestions

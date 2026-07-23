@@ -237,7 +237,7 @@ def _check_external_dogfood_recency(
 # Future tasks targeting `liquid_org/*` should set "covered" (or rely on
 # the default "auto" auto-probe, which will detect the test imports).
 TASKS: list[SelfModTask] = [
-    # First v0.8 self-mod task (already on main as of commit 5677e8b).
+    # First v0.8 self-mod task (already on main as of an early v0.8 commit).
     # Predicate will skip on every subsequent invocation.
     SelfModTask(
         key="self-mod-db-path-flag",
@@ -496,7 +496,223 @@ TASKS: list[SelfModTask] = [
         ),
         coverage_expected="uncovered",  # scripts/* not in pytest import graph
     ),
+    # ----------------------------------------------------------------------
+    # v0.9.3 backlog batch — flag-parity for the PRODUCTION CLI. The 14
+    # tasks above are predicate-true (landed). `run_multi_trial.py` is the
+    # production multi-trial harness, yet it still LACKS four flags its
+    # sibling `dogfood_calibrated.py` already has: --only, --version,
+    # --no-significance, --repos-dir. Each needle below was grep-verified
+    # ABSENT from run_multi_trial.py at registration time (it has only
+    # --agent-sdk / --db-path / --list-tasks / --quiet / --seed), so each is
+    # genuine work for the next loop run. The reference implementation for
+    # every flag is the same-named flag in dogfood_calibrated.py. All target
+    # `scripts/tools/run_multi_trial.py` → coverage_expected="uncovered" (the
+    # pytest suite never imports `scripts/`), matching the batches above.
+    # ----------------------------------------------------------------------
+    SelfModTask(
+        key="self-mod-multitrial-only-flag",
+        description=(
+            "Add an optional --only KEY CLI flag to "
+            "scripts/tools/run_multi_trial.py, mirroring the same flag in "
+            "scripts/tools/dogfood_calibrated.py. When set, filter the "
+            "module-level TASKS to only the task whose key matches and use "
+            "that filtered list everywhere TASKS is consumed by main() (the "
+            "--list-tasks loop, the cell-count print, and the "
+            "run_multi_trial(...) call). When the flag is provided but no "
+            "task matches, exit 2 with a clear error message listing the "
+            "available task keys. When the flag is absent, all tasks run as "
+            "today. Use argparse. Modify only scripts/tools/run_multi_trial.py."
+        ),
+        target_files=("scripts/tools/run_multi_trial.py",),
+        predicate=make_string_in_file_predicate(
+            "scripts/tools/run_multi_trial.py", "--only"
+        ),
+        coverage_expected="uncovered",  # scripts/* not in pytest import graph
+    ),
+    SelfModTask(
+        key="self-mod-multitrial-version-flag",
+        description=(
+            "Add an optional --version CLI flag to "
+            "scripts/tools/run_multi_trial.py, mirroring the same flag in "
+            "scripts/tools/dogfood_calibrated.py. It prints the liquid-org "
+            "package version (read from liquid_org.__version__ if it exists, "
+            "else parse it from pyproject.toml's version = \"...\" line) and "
+            "exits 0 WITHOUT running anything. Reuse the same get_version() "
+            "helper pattern dogfood_calibrated.py uses (you will need to "
+            "`import re`) and register it with argparse action=\"version\". "
+            "Modify only scripts/tools/run_multi_trial.py."
+        ),
+        target_files=("scripts/tools/run_multi_trial.py",),
+        predicate=make_string_in_file_predicate(
+            "scripts/tools/run_multi_trial.py", "--version"
+        ),
+        coverage_expected="uncovered",  # scripts/* not in pytest import graph
+    ),
+    SelfModTask(
+        key="self-mod-multitrial-no-significance-flag",
+        description=(
+            "Add an optional --no-significance CLI flag to "
+            "scripts/tools/run_multi_trial.py, mirroring the same flag in "
+            "scripts/tools/dogfood_calibrated.py. run_multi_trial.py prints "
+            "significance via TWO _print_lift_significance(...) calls (the "
+            "binary-composite block and the fine-grained block) — when the "
+            "flag is set, guard BOTH calls behind `if not "
+            "args.no_significance`. The lift deltas, cost axis, and all other "
+            "output MUST still print. When the flag is absent, behavior is "
+            "unchanged. Use argparse. Modify only "
+            "scripts/tools/run_multi_trial.py."
+        ),
+        target_files=("scripts/tools/run_multi_trial.py",),
+        predicate=make_string_in_file_predicate(
+            "scripts/tools/run_multi_trial.py", "--no-significance"
+        ),
+        coverage_expected="uncovered",  # scripts/* not in pytest import graph
+    ),
+    SelfModTask(
+        key="self-mod-multitrial-repos-dir-flag",
+        description=(
+            "Add an optional --repos-dir PATH CLI flag to "
+            "scripts/tools/run_multi_trial.py, mirroring the same flag in "
+            "scripts/tools/dogfood_calibrated.py. When set, use that "
+            "directory for the per-trial repos instead of the "
+            "`tempfile.TemporaryDirectory(prefix='liquid-multitrial-')` "
+            "block — create it with `Path(args.repos_dir).mkdir(parents="
+            "True, exist_ok=True)` and pass it as repos_dir to "
+            "run_multi_trial(...), and do NOT auto-delete it so failed trials "
+            "can be inspected. When the flag is absent, the existing "
+            "TemporaryDirectory behavior is unchanged. Use argparse. Modify "
+            "only scripts/tools/run_multi_trial.py."
+        ),
+        target_files=("scripts/tools/run_multi_trial.py",),
+        predicate=make_string_in_file_predicate(
+            "scripts/tools/run_multi_trial.py", "--repos-dir"
+        ),
+        coverage_expected="uncovered",  # scripts/* not in pytest import graph
+    ),
+    # ----------------------------------------------------------------------
+    # v0.9.4 backlog batch — two GENUINE capability gaps (not cosmetic):
+    #   1. dogfood_calibrated.py lacks --agent-sdk, the one flag its sibling
+    #      run_multi_trial.py has after v0.9.3. Operators can't run the
+    #      calibrated dogfood on the PRODUCTION agent-sdk transport.
+    #   2. self_mod_attempt.py hardcodes make_engine(DEFAULT_DB_URL) — alone
+    #      among the tools (dogfood_calibrated/run_multi_trial have --db-path,
+    #      self_mod_revert has --db-url) it can't be pointed at a scratch DB.
+    # Both needles grep-verified ABSENT at registration time. Both target
+    # scripts/tools/*.py → coverage_expected="uncovered".
+    # ----------------------------------------------------------------------
+    SelfModTask(
+        key="self-mod-calibrated-agent-sdk-flag",
+        description=(
+            "Add an optional --agent-sdk CLI flag to "
+            "scripts/tools/dogfood_calibrated.py, mirroring the same flag in "
+            "scripts/tools/run_multi_trial.py. When set, build the production "
+            "agent-sdk bridge seams via "
+            "liquid_org.composition.bridge.build_agent_sdk_seams(\"opus\") and "
+            "thread them (llm_factory + signature_client + matcher_client + "
+            "signature_cache + judge_client) into the run_multi_trial(...) "
+            "call instead of the default None seams; print a one-line mode "
+            "banner like run_multi_trial does. When the flag is absent, the "
+            "existing None-seam (direct-SDK) path is byte-identical. Use "
+            "argparse. Modify only scripts/tools/dogfood_calibrated.py."
+        ),
+        target_files=("scripts/tools/dogfood_calibrated.py",),
+        predicate=make_string_in_file_predicate(
+            "scripts/tools/dogfood_calibrated.py", "--agent-sdk"
+        ),
+        coverage_expected="uncovered",  # scripts/* not in pytest import graph
+    ),
+    SelfModTask(
+        key="self-mod-attempt-db-path-flag",
+        description=(
+            "Add an optional --db-path PATH CLI flag to "
+            "scripts/tools/self_mod_attempt.py, mirroring --db-path in "
+            "scripts/tools/dogfood_calibrated.py. self_mod_attempt.py "
+            "currently hardcodes `engine = make_engine(DEFAULT_DB_URL)`; when "
+            "--db-path is set, build the url as f\"sqlite:///{path}\" and pass "
+            "it to make_engine() instead of DEFAULT_DB_URL. When the flag is "
+            "absent, behavior is unchanged. Use argparse alongside the "
+            "existing args. Modify only scripts/tools/self_mod_attempt.py."
+        ),
+        target_files=("scripts/tools/self_mod_attempt.py",),
+        # NOTE: the bare string "--db-path" already appears in this file's
+        # module docstring (an embedded task-description that *mentions*
+        # run_multi_trial's flag), so a bare-needle predicate would be
+        # degenerate (True before any change). Match the QUOTED argparse form
+        # `"--db-path"` instead — absent until parser.add_argument("--db-path")
+        # is actually written. The proposer must register the flag with
+        # double quotes (the existing convention in every tools/ CLI).
+        predicate=make_string_in_file_predicate(
+            "scripts/tools/self_mod_attempt.py", '"--db-path"'
+        ),
+        coverage_expected="uncovered",  # scripts/* not in pytest import graph
+    ),
+    # ----------------------------------------------------------------------
+    # v0.9.5 backlog batch — one GENUINE gap with an operational payoff.
+    # real_repo_smoke.py is the only tools/ entry point with NO argparse at
+    # all: it hardcodes make_engine(DEFAULT_DB_URL) and DELIBERATELY writes
+    # its smoke graph to liquid.db (see its [3/5] comment). That's exactly
+    # the throwaway-smoke-pollutes-liquid.db hazard the self-evolve drift
+    # guard exists to catch. An OPTIONAL --db-path (defaulting to
+    # DEFAULT_DB_URL, so the documented record-to-liquid.db behavior is
+    # unchanged) lets an operator redirect a smoke to a scratch DB. Needle
+    # grep-verified ABSENT (the file has no argparse yet).
+    # ----------------------------------------------------------------------
+    SelfModTask(
+        key="self-mod-smoke-db-path-flag",
+        description=(
+            "Add an optional --db-path PATH CLI flag to "
+            "scripts/tools/real_repo_smoke.py, mirroring --db-path in "
+            "scripts/tools/dogfood_calibrated.py. real_repo_smoke.py has no "
+            "argparse yet and hardcodes `engine = make_engine(DEFAULT_DB_URL)` "
+            "in main(); add `import argparse`, parse args at the top of "
+            "main(), and when --db-path is set build the url as "
+            "f\"sqlite:///{path}\" and pass it to make_engine() instead of "
+            "DEFAULT_DB_URL. When the flag is absent, behavior is unchanged "
+            "(still DEFAULT_DB_URL, so the smoke graph still records to "
+            "liquid.db as documented). Modify only "
+            "scripts/tools/real_repo_smoke.py."
+        ),
+        target_files=("scripts/tools/real_repo_smoke.py",),
+        predicate=make_string_in_file_predicate(
+            "scripts/tools/real_repo_smoke.py", "--db-path"
+        ),
+        coverage_expected="uncovered",  # scripts/* not in pytest import graph
+    ),
 ]
+
+
+# v1.6 (loop robustness): the loop always picks the FIRST incomplete task, so a
+# task whose diff repeatedly fails the gates (e.g. it keeps breaking a test)
+# would pin the loop and the global circuit-breaker would then halt the WHOLE
+# backlog — starving the achievable tasks behind it. `_PER_TASK_FAIL_CAP` caps
+# per-task attempts: after a task fails this many times it is SKIPPED (its key
+# remembered) and the loop moves on to the next achievable task. The global
+# circuit-breaker still fires if many DISTINCT tasks fail back-to-back (a
+# systemic problem). Both helpers are pure so the skip logic is unit-testable
+# without driving a live self-mod attempt.
+_PER_TASK_FAIL_CAP = 2
+
+
+def _next_actionable_task(tasks, skipped_keys, repo_root):
+    """Return the first task that is neither predicate-satisfied nor skipped,
+    or None when every task is done or has been skipped."""
+    for t in tasks:
+        if t.key in skipped_keys:
+            continue
+        if not t.predicate(repo_root):
+            return t
+    return None
+
+
+def _register_failure(task_fail_counts, skipped_keys, key, *, cap=_PER_TASK_FAIL_CAP):
+    """Record a failed attempt for `key`; once it has failed `cap` times, add it
+    to `skipped_keys` so the loop stops retrying it. Returns True iff this
+    failure crossed the cap (i.e. the task was just skipped)."""
+    task_fail_counts[key] = task_fail_counts.get(key, 0) + 1
+    if task_fail_counts[key] >= cap:
+        skipped_keys.add(key)
+        return True
+    return False
 
 
 def main() -> int:
@@ -545,19 +761,6 @@ def main() -> int:
             "expired GitHub creds) so the OTHER classes still gate the "
             "loop. Strictly better than the global --allow-stale-external "
             "kill-switch which silences EVERY class's recency."
-        ),
-    )
-    parser.add_argument(
-        "--use-claude-code", action="store_true",
-        help=(
-            "v1.5: route the org (talents, signature, matcher, AND the "
-            "auto-merge judge) through `claude -p` (ClaudeCodeCaller) "
-            "instead of the direct Anthropic SDK. Required in environments "
-            "scoped to Claude-Code OAuth tokens (sk-ant-oat...) where the "
-            "SDK returns 401. drift-1 fix: the judge_client is part of the "
-            "bridge seam set — without it, the FIRST --auto-merge cycle "
-            "would 401 at the merge gate when judge_diff fell back to "
-            "AnthropicCaller via liquid_org.eval.judge._default_client."
         ),
     )
     args = parser.parse_args()
@@ -613,32 +816,14 @@ def main() -> int:
             print(f"  [{i}] {t.key:<40} predicate_met={done}")
         return 0
 
-    # v1.5 (drift-1 fix): build all FIVE bridge seams together when
-    # --use-claude-code is set. The judge_client is critical: under
-    # --auto-merge (always True in this loop) judge_diff is called inside
-    # run_self_mod_attempt, and without an injected client it falls back
-    # to AnthropicCaller — which 401s on Claude-Code OAuth tokens, failing
-    # the very first auto-merge cycle. The quartet (llm_factory + signature
-    # + matcher + signature_cache) is necessary but not sufficient; the
-    # judge is the FIFTH seam and completes the bridge contract.
+    # Seams are left unset so run_self_mod_attempt uses the default LLM
+    # factory (direct Anthropic SDK) for talents, signature, matcher, and
+    # the auto-merge judge.
     llm_factory = None
     signature_client = None
     matcher_client = None
     signature_cache = None
     judge_client = None
-    if args.use_claude_code:
-        # v1.5 ANTI-OVERFIT-1: canonical seam construction. Replaces the
-        # drift-1 inline 5-seam block with the shared helper so the loop
-        # and the prototype script stay in lockstep (and every other
-        # external-task CLI joining the bridge picks up the same set).
-        from liquid_org.composition.bridge import build_claude_code_seams
-        seams = build_claude_code_seams("opus")
-        llm_factory = seams["llm_factory"]
-        signature_client = seams["signature_client"]
-        matcher_client = seams["matcher_client"]
-        signature_cache = seams["signature_cache"]
-        judge_client = seams["judge_client"]
-        print("=== mode: claude -p bridge (live Opus + judge) ===")
 
     attempts = 0
     successes = 0
@@ -646,18 +831,23 @@ def main() -> int:
     skipped = 0
     halted_reason: str | None = None
     started_at = time.monotonic()
+    # v1.6: per-task failure tracking drives the skip-stuck-task logic.
+    task_fail_counts: dict[str, int] = {}
+    skipped_keys: set[str] = set()
 
     while attempts < args.max_attempts:
-        # Pick the next non-skipped task. Re-evaluate predicates each
-        # iteration because earlier successes change the codebase.
-        next_task = None
-        for t in TASKS:
-            if not t.predicate(REPO_ROOT):
-                next_task = t
-                break
+        # Pick the next ACTIONABLE task (incomplete AND not skipped).
+        # Re-evaluate predicates each iteration because earlier successes
+        # change the codebase.
+        next_task = _next_actionable_task(TASKS, skipped_keys, REPO_ROOT)
 
         if next_task is None:
-            halted_reason = "all tasks predicate-true (no work left)"
+            halted_reason = (
+                f"no actionable task left ({len(skipped_keys)} skipped after "
+                f"{_PER_TASK_FAIL_CAP} failures each; rest predicate-true)"
+                if skipped_keys
+                else "all tasks predicate-true (no work left)"
+            )
             break
 
         attempts += 1
@@ -677,7 +867,11 @@ def main() -> int:
         except Exception as e:
             print(f"  EXCEPTION: {type(e).__name__}: {e}")
             consec_failures += 1
-            if consec_failures >= args.max_consec_failures:
+            if _register_failure(task_fail_counts, skipped_keys, next_task.key):
+                print(f"     ⏭ skipping {next_task.key} after "
+                      f"{task_fail_counts[next_task.key]} failures; moving on")
+                consec_failures = 0
+            elif consec_failures >= args.max_consec_failures:
                 halted_reason = f"circuit-breaker: {consec_failures} consecutive failures"
                 break
             time.sleep(args.sleep)
@@ -720,7 +914,11 @@ def main() -> int:
                     repo_root=REPO_ROOT,
                 )
                 print("     cleaned up worktree + branch")
-            if consec_failures >= args.max_consec_failures:
+            if _register_failure(task_fail_counts, skipped_keys, next_task.key):
+                print(f"     ⏭ skipping {next_task.key} after "
+                      f"{task_fail_counts[next_task.key]} failures; moving on")
+                consec_failures = 0
+            elif consec_failures >= args.max_consec_failures:
                 halted_reason = (
                     f"circuit-breaker: {consec_failures} consecutive failures"
                 )
@@ -733,6 +931,9 @@ def main() -> int:
     print(f"  attempts:    {attempts}")
     print(f"  successes:   {successes}")
     print(f"  skipped:     {skipped}")
+    if skipped_keys:
+        print(f"  skipped (stuck, ≥{_PER_TASK_FAIL_CAP} fails): "
+              f"{len(skipped_keys)} {sorted(skipped_keys)}")
     print(f"  consec fail: {consec_failures}")
     print(f"  elapsed:     {time.monotonic() - started_at:.1f}s")
     if halted_reason:

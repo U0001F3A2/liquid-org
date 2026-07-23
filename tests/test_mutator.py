@@ -400,3 +400,17 @@ def test_propose_mutants_yields_diverse_op_types(pool, hub_members):
     assert len(all_ops) >= 3, (
         f"Dispatcher only fired {all_ops} — should sample more types"
     )
+
+
+def test_propose_mutants_empty_pool_does_not_crash(linear_members):
+    """Regression: slot_insert called sampler.choice(pool) unconditionally, so
+    an empty pool (a legitimate cold-start / fully-filtered state) raised
+    IndexError through the PUBLIC propose_mutants API — seed 1 hit it. The op
+    must now return None (no admissible talent to insert) like talent_swap and
+    slot_drop do, so the dispatcher re-rolls instead of crashing."""
+    # Seed 1 previously raised "Cannot choose from an empty sequence".
+    for seed in range(20):
+        mutants = propose_mutants(
+            LINEAR, linear_members, [], n=2, rng=random.Random(seed)
+        )
+        assert isinstance(mutants, list)  # no crash; may be empty or slot_drop-only

@@ -1,7 +1,7 @@
 """v1.5 GOODHART-1 — real ruff in the self-mod cycle + composite honesty.
 
 Pre-goodhart-1, `run_self_mod_attempt` aliased `ruff_ok = tests_passed`
-when it built the `GraderResult` (self_mod.py:656-666 — see HANDOFF.md
+when it built the `GraderResult` (self_mod.py:656-666 — see design notes
 v1.5 adversarial bundle). Combined with `ast_validation={}` collapsing
 to a vacuous 1.0 inside `_ast_score`, every pytest-passing self-mod
 recorded composite=(1+1+1)/3=1.0 — structurally pinned, not measured.

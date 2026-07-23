@@ -55,7 +55,7 @@ real matcher lands W2.
 ## Versioning Policy
 
 The retrieval threshold and seed-topology list are NOT contract-versioned;
-they live in `pre_registration.md` (frozen at W3 start) and
+they live in `liquid_org/orchestrator.py` and
 `liquid_org/orgs/seeds.py` respectively. Bumping `task_signature_v2` shape
 to `v3` would be a breaking change requiring a new contract revision.
 
@@ -66,5 +66,5 @@ to `v3` would be a breaking change requiring a new contract revision.
 - **Seed topology synthesis** (v0.2): currently we *pick* from a fixed list.
   W3 may add minor mutations (swap a talent within an existing topology).
   Full topology generation is v0.2 territory.
-- **Human-in-the-loop fallback** (PRD §1 component 3c): not implemented v0.1.
+- **Human-in-the-loop fallback** (the design spec §1 component 3c): not implemented v0.1.
   A `CompositionFailed` exception is the v0.1 escape hatch.

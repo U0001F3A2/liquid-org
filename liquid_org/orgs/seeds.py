@@ -8,7 +8,7 @@ Each topology declares slots (named node labels + role hints) and edges
 talent pool. Member assignment policy is on the composition layer, not here.
 
 Seed topologies are intentionally simple in v0.1 — graph rewriting and
-generative topology synthesis is v0.2 (PRD §5 risk #9).
+generative topology synthesis is v0.2 (the design spec §5 risk #9).
 """
 
 from __future__ import annotations

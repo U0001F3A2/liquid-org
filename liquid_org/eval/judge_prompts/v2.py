@@ -15,7 +15,7 @@ The REAL contrast actually reads `args.<name>` and uses it to gate
 the relevant behavior.
 
 The REAL example is patterned after the `--quiet` flag added in
-`g-d0fe64a64f20` (one of the four genuine self-mods from the v0.8
+a calibration graph (one of the four genuine self-mods from the v0.8
 loop). The FAKE is a counterfactual built by stripping the `args.quiet`
 read-out from the same diff so the flag becomes a no-op.
 

@@ -266,10 +266,58 @@ def _std_normal_inv_cdf(p: float) -> float:
     ) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
 
 
+def format_lift_significance(
+    on_scores: list[float], off_scores: list[float], *, axis_label: str
+) -> str:
+    """Render a paired Wilcoxon + bootstrap-CI + MDE block for a printed lift
+    claim, so a '+0.000' is distinguishable from 'no power to detect one'.
+
+    Returns the multi-line string the caller prints (no trailing newline).
+    Inputs are the paired per-task ON/OFF cell means; the caller must filter
+    pairs where either side is missing (a substituted 0.0 would fabricate a
+    spurious lift). With fewer than 2 valid pairs — or on a degenerate stats
+    error — a one-line "skipped" explanation is returned instead.
+
+    Extracted from the copy that lived in scripts/tools/run_multi_trial.py so
+    run_multi_trial AND dogfood_calibrated share ONE implementation (the latter
+    previously inlined a near-duplicate that also mis-rendered the CI label as
+    "90%%"). Output is byte-identical to run_multi_trial's prior format, which
+    tests/test_run_multi_trial_cli.py pins.
+    """
+    if len(on_scores) < 2 or len(on_scores) != len(off_scores):
+        return f"  (significance skipped for {axis_label}: <2 paired tasks)"
+    deltas = [on - off for on, off in zip(on_scores, off_scores)]
+    avg = sum(deltas) / len(deltas)
+    try:
+        wx = paired_wilcoxon(on_scores, off_scores)
+        ci = bootstrap_ci(deltas, alpha=0.10, seed=42)
+        # len(deltas) >= 2 is guaranteed by the guard above, so the empirical
+        # paired-diff stddev is always well-defined.
+        sigma = (sum((x - avg) ** 2 for x in deltas) / (len(deltas) - 1)) ** 0.5
+        mde = min_detectable_effect(
+            n=len(on_scores), alpha=0.10, power=0.80, sigma=sigma
+        )
+        return (
+            f"  significance ({axis_label}):\n"
+            f"    paired Wilcoxon: W={wx.statistic}, "
+            f"p={wx.p_value:.3f}, n_effective={wx.n_effective}\n"
+            f"    90% bootstrap CI on mean lift: "
+            f"[{ci.low:+.3f}, {ci.high:+.3f}] "
+            f"(point: {ci.point_estimate:+.3f})\n"
+            f"    min detectable effect at N={len(on_scores)}, "
+            f"alpha=0.10, power=0.80: {mde:.3f}\n"
+            f"    (if |observed lift| < MDE, 'null' means "
+            f"'no power', not 'no effect')"
+        )
+    except (ValueError, ZeroDivisionError) as exc:
+        return f"  (significance test skipped for {axis_label}: {exc})"
+
+
 __all__ = [
     "BootstrapCIResult",
     "WilcoxonResult",
     "bootstrap_ci",
+    "format_lift_significance",
     "min_detectable_effect",
     "paired_wilcoxon",
 ]

@@ -48,7 +48,7 @@ v3 should be re-calibrated against:
   as FAKE by v3; if any are approved we have NOT actually fixed the
   Goodhart hole and need to iterate the prompt before promoting LATEST.
 
-`scripts/judge_calibration.py` is the entry point; pass `prompt_version="v3"`.
+the judge calibration tooling is the entry point; pass `prompt_version="v3"`.
 """
 
 from __future__ import annotations

@@ -47,7 +47,7 @@ This is the **only** path that writes outcome data into either store.
 - Output: a dict `{axis_name: z_score_float}`.
 - Constraints:
   - Sample stddev (`n-1`), not population.
-  - When `n < 3`, return zeros (insufficient data). PRD §4 forbids
+  - When `n < 3`, return zeros (insufficient data). the design spec §4 forbids
     cross-task comparison without normalization; zeros + a flag is the
     explicit "we don't know yet" signal.
   - z-scores clipped to `[-3, +3]` to limit outlier dominance.
@@ -63,7 +63,7 @@ This is the **only** path that writes outcome data into either store.
    the historical population, append a new entry per talent rather than
    editing in place.
 
-## Archive Policy (per PRD §3 W3)
+## Archive Policy (per the design spec §3 W3)
 
 A talent is auto-archived when BOTH:
 - It has been called less than 10 times AND
@@ -83,10 +83,10 @@ tracks the contract revision.
 
 - **task_class granularity.** v0.1 has one class: `code_refactor`. v0.2
   may split (`code_refactor:python`, `code_refactor:typescript`, …) but
-  that's a v0.2 cost. See PRD §5 risk #4.
+  that's a v0.2 cost. See the design spec §5 risk #4.
 - **Confidence intervals** (W3+): currently we report a point z-score.
-  At higher N we should also publish a CI; spec lives in
-  `pre_registration.md`.
+  At higher N we should also publish a CI; the public evaluation method is documented in
+  `references/EVAL_METHODOLOGY.md`.
 - **Live memory transfer experiments** (v0.2): if v0.2 attempts live memory
   transfer, feedback must distinguish "this talent did well *because of*
   inherited memory" vs "*despite* it" — currently out of scope.

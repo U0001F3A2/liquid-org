@@ -50,7 +50,7 @@ respect to the judge body. Operators who want defense-in-depth on
 shape-only diffs (most useful in research / replay mode) can pass
 `prompt_version="v5"` explicitly to `judge_diff`.
 
-`scripts/judge_calibration.py --prompt-version v5` runs the inherited
+the judge calibration tooling runs the inherited
 v4 corpus + needs hand-constructed shape-only fixtures.
 """
 

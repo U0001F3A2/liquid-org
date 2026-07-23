@@ -12,7 +12,7 @@ review session (security reviewer's P0+P1 findings):
      URL form.
   3. `safe_subprocess_env(extra)` — minimal env dict that strips
      operator credentials (`ANTHROPIC_API_KEY`, `GH_TOKEN`, MCP
-     tokens, gcloud creds, etc.) before subprocessing pytest/ruff/git
+     tokens, etc.) before subprocessing pytest/ruff/git
      inside a cloned real repo. The subprocess inherits ONLY what
      it needs to run.
   4. `sanitize_proposer_snapshot(content, max_bytes=64*1024)` — cap +
@@ -129,8 +129,8 @@ def safe_git_clone_flags() -> list[str]:
 # --------------------------------------------------------------------------
 
 # v0.9.1 (Security reviewer P1 #4): subprocess.run inherits parent env
-# by default. This box's env contains ANTHROPIC_API_KEY (the
-# orchestrator's), MCP service tokens, gcloud/Gmail/Notion creds. A
+# by default. The parent environment may contain API keys, service
+# tokens, and other credentials. A
 # cloned repo's conftest.py / pytest plugin / setup.py can read
 # os.environ and exfil via the patch artifact or stderr. The fix is
 # to pass `env=` explicitly to every subprocess.run, with only the

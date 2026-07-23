@@ -22,14 +22,13 @@ coherent produce+prune trace each cycle.
       demo's `_run_mutant`. This path is COMPLETE and is what the tests
       and the offline self-check exercise.
 
-  --transport agent-sdk | claude-cli (LIVE — makes real model calls)
-      Builds the real bridge seams (`build_agent_sdk_seams` /
-      `build_claude_code_seams`) and drives the producer through
-      `empirical_apply(..., mutant_grader=_real_grader)`, where the real
-      grader applies the proposer's emitted diff to a scratch git repo
-      and runs `grade_refactor` (ruff + pytest + AST). These transports
-      REQUIRE a real target repo (`--repo`) and spend budget; they are
-      gated behind an explicit flag and never run in the offline path.
+  --transport agent-sdk (LIVE — makes real model calls)
+      Builds the real bridge seams (`build_agent_sdk_seams`) and drives the
+      producer through `empirical_apply(..., mutant_grader=_real_grader)`,
+      where the real grader applies the proposer's emitted diff to a scratch
+      git repo and runs `grade_refactor` (ruff + pytest + AST). This transport
+      REQUIRES a real target repo (`--repo`) and spends budget; it is
+      gated behind an explicit flag and never runs in the offline path.
 
   ===================================================================
 
@@ -258,7 +257,7 @@ def seed_perfect_parent_fake(engine) -> str:
 
 
 # ---------------------------------------------------------------------------
-# LIVE producer (agent-sdk / claude-cli). Gated behind --repo; spends budget.
+# LIVE producer (agent-sdk). Gated behind --repo; spends budget.
 # ---------------------------------------------------------------------------
 
 
@@ -305,7 +304,7 @@ def produce_live(engine, suggestion, parent_id, *, seams, repo_path) -> None:
     """Run ONE mutant through `empirical_apply` with a REAL mutant_grader
     (apply diff + grade_refactor). The grader's FAILED outcome is recorded
     by `empirical_apply` with provenance -> dead-end row. LIVE — spends
-    budget; only reachable via the agent-sdk / claude-cli transports."""
+    budget; only reachable via the agent-sdk transport."""
     from liquid_org.composition.topology_apply import empirical_apply
 
     def _evaluator(graph_id: str, final_state: dict) -> float:
@@ -473,18 +472,18 @@ def main(argv: list[str] | None = None) -> int:
              "file DB created fresh for this run.",
     )
     parser.add_argument(
-        "--transport", choices=["fake", "agent-sdk", "claude-cli"],
+        "--transport", choices=["fake", "agent-sdk"],
         default="fake",
         help="fake (default, OFFLINE, zero spend) drives the producer with a "
-             "stub factory + scripted grader. agent-sdk / claude-cli build "
-             "the real bridge seams and grade via grade_refactor — LIVE, "
+             "stub factory + scripted grader. agent-sdk builds "
+             "the real bridge seams and grades via grade_refactor — LIVE, "
              "spends budget, REQUIRES --repo.",
     )
     parser.add_argument(
         "--repo", default=None,
-        help="Target repo path for the LIVE transports' real grader "
-             "(apply diff + grade_refactor). Required for agent-sdk / "
-             "claude-cli; ignored for fake.",
+        help="Target repo path for the LIVE transport's real grader "
+             "(apply diff + grade_refactor). Required for agent-sdk; "
+             "ignored for fake.",
     )
     args = parser.parse_args(argv)
 
@@ -513,8 +512,8 @@ def main(argv: list[str] | None = None) -> int:
     print("=" * 72)
     print()
 
-    if args.transport in ("agent-sdk", "claude-cli") and not args.repo:
-        print("ERROR: the live transports (agent-sdk / claude-cli) require "
+    if args.transport == "agent-sdk" and not args.repo:
+        print("ERROR: the live transport (agent-sdk) requires "
               "--repo PATH for the real grader (apply diff + grade_refactor).")
         return 2
 
@@ -539,9 +538,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.transport == "agent-sdk":
         from liquid_org.composition.bridge import build_agent_sdk_seams
         seams = build_agent_sdk_seams("opus")
-    elif args.transport == "claude-cli":
-        from liquid_org.composition.bridge import build_claude_code_seams
-        seams = build_claude_code_seams("opus")
 
     reports = run_loop(
         engine,

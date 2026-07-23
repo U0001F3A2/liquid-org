@@ -9,16 +9,13 @@ Default behavior unchanged: worktree left for human inspection.
 v1.5 ANTI-OVERFIT-3 (2026-06-01): the prototype's INLINE re-implementation
 of the cycle was bypassing every production gate the v0.9.1
 `run_self_mod_attempt` ships — including the LLM-as-judge gate, the
-coverage gate, and the structured failure-reason taxonomy. Worse, the
-inline path did not honour the v1.5 bridge seam-set, so under
-`--use-claude-code` the judge silently fell back to AnthropicCaller and
-401d. The cycle is now DELEGATED to `run_self_mod_attempt`; this script
-remains as a thin single-attempt entrypoint that:
+coverage gate, and the structured failure-reason taxonomy. The cycle is
+now DELEGATED to `run_self_mod_attempt`; this script remains as a thin
+single-attempt entrypoint that:
 
-  1. Builds the bridge seam quintet (when `--use-claude-code` is set).
-  2. Constructs the canonical SelfModTask for the v1.5 target file.
-  3. Calls `run_self_mod_attempt(task, ..., auto_merge=args.auto_merge)`.
-  4. Prints a human-readable summary of the result.
+  1. Constructs the canonical SelfModTask for the v1.5 target file.
+  2. Calls `run_self_mod_attempt(task, ..., auto_merge=args.auto_merge)`.
+  3. Prints a human-readable summary of the result.
 
 This ensures the prototype and the continuous loop go through the EXACT
 SAME code path — the prototype is now a one-shot CLI wrapper, not a
@@ -36,7 +33,6 @@ Demonstrates the first crank of the autonomous-evolution loop:
 Usage:
     uv run python scripts/tools/self_mod_attempt.py
     uv run python scripts/tools/self_mod_attempt.py --auto-merge
-    uv run python scripts/tools/self_mod_attempt.py --use-claude-code
 
 Anti-overfit note: this is ONE task stream. The diverse dogfood
 (`scripts/tools/dogfood_calibrated.py`) continues to run external refactoring
@@ -126,19 +122,6 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--use-claude-code",
-        action="store_true",
-        help=(
-            "v1.5: route the org through `claude -p` (ClaudeCodeCaller) "
-            "instead of the direct Anthropic SDK. Required in environments "
-            "scoped to Claude-Code OAuth tokens (sk-ant-oat...) where the "
-            "SDK returns 401. Uses claude_code_llm_factory('opus') for "
-            "talents, json-only ClaudeCodeCaller for signature extraction, "
-            "and a disk-backed SignatureCache to neutralize the CLI's lack "
-            "of a --temperature flag. ~$0.10-0.25/cycle, ~30-90s wall."
-        ),
-    )
-    parser.add_argument(
         "--bootstrap",
         action="store_true",
         help=(
@@ -152,9 +135,15 @@ def main() -> int:
             "intentional. The guard prints a WARN line but proceeds."
         ),
     )
+    parser.add_argument(
+        "--db-path",
+        type=str,
+        help="path to sqlite database file (default: uses DEFAULT_DB_URL)",
+    )
     args = parser.parse_args()
 
-    engine = make_engine(DEFAULT_DB_URL)
+    db_url = f"sqlite:///{args.db_path}" if args.db_path else DEFAULT_DB_URL
+    engine = make_engine(db_url)
     create_all(engine)
     seed_talents_into(engine)
 
@@ -194,37 +183,14 @@ def main() -> int:
             )
             return 0
 
-    # v1.5: opt-in live-model wiring. When OFF (default), behavior is byte-
-    # identical to the v0.8/v0.9 prototype path (default factory => direct
-    # AnthropicCaller, which 401s on Claude-Code OAuth tokens).
-    #
-    # Constructing ALL FIVE seams together is intentional: signature, matcher,
-    # talent factory, AND the auto-merge judge must use the bridge or the
-    # first call that hits a missing seam will 401. The canonical builder in
-    # `liquid_org.composition.bridge` is the single source of truth here so
-    # this prototype and `scripts/self_evolve_loop.py` cannot drift apart.
+    # Default model wiring: the canonical seams are left unset so
+    # `run_self_mod_attempt` uses its production defaults (default factory =>
+    # direct AnthropicCaller).
     llm_factory = None
     signature_client = None
     matcher_client = None
     signature_cache = None
     judge_client = None
-    if args.use_claude_code:
-        from liquid_org.composition.bridge import build_claude_code_seams
-        seams = build_claude_code_seams("opus")
-        llm_factory = seams["llm_factory"]
-        signature_client = seams["signature_client"]
-        matcher_client = seams["matcher_client"]
-        signature_cache = seams["signature_cache"]
-        judge_client = seams["judge_client"]
-        # v1.5 ANTI-OVERFIT-3: activate the bridge-mode hook on the judge
-        # module itself. Even if some future caller adds a code path that
-        # threads `client=None` into `judge_diff`, the hook fails closed
-        # (or routes to the registered factory) rather than constructing
-        # AnthropicCaller. Defense in depth — the explicit judge_client
-        # below is the primary path; this hook is the safety net.
-        from liquid_org.eval.judge import set_bridge_mode
-        set_bridge_mode(True, client_factory=lambda: judge_client)
-        print("=== mode: claude -p bridge (live Opus) ===")
 
     print(f"=== v0.8 self-mod attempt: {TASK_KEY} ===")
     print(f"target files: {list(TASK_TARGET_FILES)}")

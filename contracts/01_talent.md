@@ -27,7 +27,7 @@ table; this document explains *why* each field exists.
    pattern here; talents are mutable carriers of identity. Versioning of
    *behavior* lives in LangGraph Assistants (W2), not here.
 2. **Archive ≠ delete.** Archived talents stay in the table for replayability
-   (success criterion 4 in proposal.md §4). Retrieval filters them out by
+   (success criterion 4). Retrieval filters them out by
    default; replay is the only allowed reverse-path.
 3. **performance_history is append-only.** Past z-scores are never rewritten.
    If we recompute, we append a new entry with `recomputed_at`.

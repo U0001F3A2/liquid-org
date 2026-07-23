@@ -169,6 +169,15 @@ def test_compile_rejects_non_linear_topology():
         })
 
 
+def test_compile_rejects_empty_topology():
+    """Regression: compile_linear_org indexed slots[0]/slots[-1] with no
+    empty-slots guard, so an empty topology raised a confusing IndexError.
+    It now refuses with a clear ValueError, matching the DAG compiler."""
+    empty = SeedTopology(name="linear", description="empty", slots=(), edges=())
+    with pytest.raises(ValueError, match="refuses empty topology"):
+        compile_linear_org(empty, {}, {})
+
+
 def test_compile_rejects_missing_member():
     members = _members_for(LINEAR)
     del members["proposer"]

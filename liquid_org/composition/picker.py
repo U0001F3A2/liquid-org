@@ -10,8 +10,7 @@ preferences.
 
 # Why this exists
 
-User pushback after the v1.2-m1.5/m1.7 hand-tuned hints
-(`~/.claude/projects/.../memory/dont-overfit-templates-to-ballots.md`):
+Pushback after the v1.2-m1.5/m1.7 hand-tuned hints (an anti-overfitting design note):
 patching individual hints to match individual ballot picks is
 N=1 curve-fitting that doesn't generalize. The picker GENERALIZES
 from the catalog of hand-curated examples rather than serving them

@@ -32,7 +32,6 @@ if TYPE_CHECKING:
     from liquid_org.eval.grader import GraderResult
 
 from liquid_org.composition.llm import (
-    ClaudeCodeCaller,
     LLMCaller,
     ModelFallbackCaller,
     build_default_fallback_chain,
@@ -117,31 +116,6 @@ def default_llm_factory(talent: TalentSeed) -> LLMCaller:
         cached = ModelFallbackCaller(chain)
         _FACTORY_CALLER_CACHE[key] = cached
     return cached
-
-
-def claude_code_llm_factory(model: str = "opus") -> LLMFactory:
-    """v1.5 live-model bridge: an `LLMFactory` whose talents all run via
-    ``claude -p`` (the local Claude Code CLI), not the direct Anthropic SDK.
-
-    Use when the project's direct-API credential is a Claude-Code-scoped
-    OAuth token (``sk-ant-oat...``) — the SDK rejects those with 401, but
-    the CLI authenticates and reaches a live model. The single working
-    live-model path in those environments.
-
-    Every talent gets the SAME model (default 'opus'). Per-talent model
-    routing is intentionally NOT supported here — the CLI is one
-    completion per invocation, with no model-mix fallback chain like
-    `default_llm_factory`'s `ModelFallbackCaller`. If you need
-    per-talent variety, build the factory yourself; this helper is the
-    common-case shortcut that also satisfies the "prefer Opus throughout"
-    standing preference.
-
-    Talent ``model_preference`` is IGNORED on purpose (CLI doesn't honor
-    arbitrary model strings; aliases like 'opus'/'sonnet' or full names
-    work, but mixing them per-talent is rarely what you want for the
-    bridge use case).
-    """
-    return lambda _talent: ClaudeCodeCaller(model=model)
 
 
 def _load_talent_pool(engine: Engine) -> list[TalentSeed]:
@@ -445,7 +419,7 @@ def _fetch_candidates(
     task fails, pure recency-bounded retrieval reinforces the failure
     (matcher reuses the failed graph; subsequent failures compound). The
     multi-file-rename cell went 0/5 with retrieval vs 3/5 without. GEPA's
-    Pareto-frontier sampling (NOTES.md §8) is the literature fix:
+    Pareto-frontier sampling (design notes §8) is the literature fix:
     per-instance non-dominated candidates only.
 
     v0.5 quality gate: only graphs with raw composite ≥
@@ -1127,7 +1101,7 @@ def compose_and_run(
     `signature_cache` (v1.5 bridge): when provided, signature extraction
     consults the cache before calling the model and writes on miss. Required
     when `signature_client` is a backend that can't honor `temperature=0`
-    (e.g. `ClaudeCodeCaller` — the CLI exposes no temperature flag); the
+    (e.g. an `LLMCaller` whose transport exposes no temperature flag); the
     cache pins the first extraction so identical tasks keep mapping to the
     same signature, preserving retrieval reproducibility. None = current
     behavior (every call hits the model).

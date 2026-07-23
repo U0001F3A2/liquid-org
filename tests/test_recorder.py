@@ -132,7 +132,7 @@ def test_ast_score_half_drift_is_half():
 def test_grader_result_to_axes_composite_is_mean():
     """v0.1 invariant: the four frozen axes (ruff/pytest/ast/composite)
     keep their formulas. v0.7 adds extra keys but the existing values
-    must not move — `pre_registration.md` froze this."""
+    must not move — this is the frozen v0.1 baseline."""
     axes = grader_result_to_axes(_good_grader_result())
     v01 = {k: axes[k] for k in ("ruff", "pytest", "ast", "composite")}
     assert v01 == {"ruff": 1.0, "pytest": 1.0, "ast": 1.0, "composite": 1.0}
@@ -1316,7 +1316,7 @@ def test_pytest_fraction_empty_suite_falls_back_to_binary():
 
 
 def test_grader_axes_v01_unchanged_with_partial_pytest():
-    """v0.1 axes MUST match the pre-registered formula even when v0.7
+    """v0.1 axes MUST match the frozen formula even when v0.7
     counts add finer detail. Same `pytest_ok=False` → same `pytest=0.0`."""
     r = _partial_pytest_grader_result(passed=2, failed=1)
     axes = grader_result_to_axes(r)
@@ -1486,7 +1486,7 @@ def test_v08_axes_persisted_in_raw_outcome():
 
 
 # ---------------------------------------------------------------------------
-# v0.7-fts-patch-content: recorder writes patch_diff into the FTS5 index
+# v0.7 FTS patch-content: recorder writes patch_diff into the FTS5 index
 # ---------------------------------------------------------------------------
 
 

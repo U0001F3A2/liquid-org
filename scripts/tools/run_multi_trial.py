@@ -6,18 +6,21 @@ shared store. Each trial gets a fresh tmp git repo (so the proposer is
 always patching the same starting state for that task).
 
 Defaults to N=2 trials/cell (8 runs total) for an initial validation. Bump
-trials_per_cell to 5 once you trust the harness — that matches the
-pre_registration.md spec for paired t-test power.
+trials_per_cell to 5 once you trust the harness for a higher-power paired
+evaluation.
 
 Run:
-    uv run python scripts/run_multi_trial.py
-    uv run python scripts/run_multi_trial.py 5   # full pre-registered N
+    uv run python scripts/tools/run_multi_trial.py
+    uv run python scripts/tools/run_multi_trial.py 5   # full frozen N
 """
 
 from __future__ import annotations
 
 import argparse
+import random
+import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -27,6 +30,7 @@ from liquid_org.dogfood import (
     run_multi_trial,
     trial_records_to_table,
 )
+from liquid_org.feedback.significance import format_lift_significance
 from liquid_org.store.db import DEFAULT_DB_URL, create_all, make_engine
 from liquid_org.talents.seeds import seed_talents_into
 
@@ -1179,7 +1183,46 @@ TASKS.extend([
 ])
 
 
+def _print_lift_significance(
+    on_scores: list[float], off_scores: list[float], *, axis_label: str
+) -> None:
+    """Attach paired Wilcoxon + bootstrap CI + MDE to a printed lift claim.
+
+    v0.9.2 gave this discipline to dogfood_calibrated.py only; the two
+    lift blocks here still printed bare deltas, so a '+0.000' read the
+    same whether it meant 'no effect' or 'no power to detect one'
+    (2026-06-12 improvement sweep, practitioner-pain P0). Inputs are the
+    paired per-task cell means; pairs where either side is missing must
+    be filtered by the caller.
+
+    Thin wrapper over feedback.significance.format_lift_significance (the
+    shared implementation dogfood_calibrated.py also uses) — kept so the two
+    call sites below read cleanly and so existing imports of this name still
+    resolve.
+    """
+    print(format_lift_significance(on_scores, off_scores, axis_label=axis_label))
+
+
 def main() -> None:
+    def get_version() -> str:
+        """Return liquid_org version from __version__ attr or pyproject.toml."""
+        try:
+            import liquid_org
+            if hasattr(liquid_org, '__version__'):
+                return liquid_org.__version__
+        except (ImportError, AttributeError):
+            pass
+
+        # Fallback: parse pyproject.toml
+        pyproject_path = Path(__file__).parent.parent.parent / "pyproject.toml"
+        if pyproject_path.exists():
+            content = pyproject_path.read_text()
+            match = re.search(r'version\s*=\s*["\']([^"\']+)["\']', content)
+            if match:
+                return match.group(1)
+
+        return "unknown"
+
     parser = argparse.ArgumentParser(
         description="Multi-trial dogfood: 2 tasks × 2 modes (retrieval ON/OFF) × N trials."
     )
@@ -1195,73 +1238,110 @@ def main() -> None:
         type=str,
         help="path to sqlite database file (default: uses DEFAULT_DB_URL)",
     )
-    transport = parser.add_mutually_exclusive_group()
-    transport.add_argument(
-        "--use-claude-code",
+    parser.add_argument(
+        "--quiet",
         action="store_true",
-        help=(
-            "v1.5 ANTI-OVERFIT-1: route the org through `claude -p` "
-            "(ClaudeCodeCaller) instead of the direct Anthropic SDK. "
-            "Required in environments scoped to Claude-Code OAuth tokens "
-            "(sk-ant-oat...) where the SDK returns 401. Builds the 5-seam "
-            "bridge (llm_factory + signature/matcher + signature_cache + "
-            "judge_client) via composition.bridge.build_claude_code_seams "
-            "and threads it through every trial. DEPRECATED claude-cli "
-            "transport; prefer --agent-sdk for the production path."
-        ),
+        help="suppress per-trial table output",
     )
-    transport.add_argument(
+    parser.add_argument(
+        "--only",
+        type=str,
+        help="run only the task with this key",
+    )
+    parser.add_argument(
+        "--list-tasks",
+        action="store_true",
+        help="print task keys (one per line) and exit without running trials",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="seed for Thompson-sampling RNG (optional, for reproducibility)",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {get_version()}",
+    )
+    parser.add_argument(
         "--agent-sdk",
         action="store_true",
         help=(
             "Route the org through the Claude Agent SDK (AgentSdkCaller) — "
             "the PRODUCTION transport. Runs on Claude-Code OAuth (no "
-            "ANTHROPIC_API_KEY needed) and, unlike --use-claude-code, gives "
-            "talents real TOOL use (readonly Read/Grep/Glob). Builds the same "
-            "5-seam bridge (llm_factory + signature/matcher + signature_cache "
-            "+ judge_client) via composition.bridge.build_agent_sdk_seams and "
-            "threads it through every trial. Needs the optional "
-            "`claude-agent-sdk` extra installed. Mutually exclusive with "
-            "--use-claude-code. THROUGHPUT NOTE: the OAuth (sk-ant-oat...) "
-            "stream this transport rides is single-concurrent-stream capped, "
-            "so back-to-back cells trip 429 rate-limits (run_multi_trial "
-            "absorbs this with a rate-aware exponential backoff). To AVOID "
-            "the cap entirely, use the `api` transport instead "
+            "ANTHROPIC_API_KEY needed) and gives talents real TOOL use "
+            "(readonly Read/Grep/Glob). Builds the 5-seam bridge (llm_factory "
+            "+ signature/matcher + signature_cache + judge_client) via "
+            "composition.bridge.build_agent_sdk_seams and threads it through "
+            "every trial. Needs the optional `claude-agent-sdk` extra "
+            "installed. THROUGHPUT NOTE: the OAuth (sk-ant-oat...) stream this "
+            "transport rides is single-concurrent-stream capped, so "
+            "back-to-back cells trip 429 rate-limits (run_multi_trial absorbs "
+            "this with a rate-aware exponential backoff). To AVOID the cap "
+            "entirely, use the `api` transport instead "
             "(ANTHROPIC_API_KEY=sk-ant-api...), which is not single-stream "
             "capped."
+        ),
+    )
+    parser.add_argument(
+        "--no-significance",
+        action="store_true",
+        help="skip the significance block (Wilcoxon / bootstrap CI / MDE)",
+    )
+    parser.add_argument(
+        "--repos-dir",
+        type=str,
+        default=None,
+        help=(
+            "directory to use for per-trial repos instead of a temp dir; "
+            "created if missing and NOT auto-deleted, so failed trials can "
+            "be inspected (default: a fresh TemporaryDirectory removed on exit)"
         ),
     )
     args = parser.parse_args()
     trials_per_cell = args.trials_per_cell
 
+    tasks = list(TASKS)
+    if args.only:
+        matching_tasks = [t for t in tasks if t.key == args.only]
+        if not matching_tasks:
+            available_keys = [t.key for t in tasks]
+            print(
+                f"ERROR: no task with key '{args.only}'. Available keys:\n"
+                + "\n".join(f"  - {k}" for k in available_keys),
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        tasks = matching_tasks
+
+    if args.list_tasks:
+        for task in tasks:
+            print(task.key)
+        raise SystemExit(0)
+
     db_url = f"sqlite:///{args.db_path}" if args.db_path else DEFAULT_DB_URL
     engine = make_engine(db_url)
     create_all(engine)
+    if args.seed is not None:
+        import liquid_org.orchestrator as orch
+        orch._rng = random.Random(args.seed)
     inserted = seed_talents_into(engine)
     if inserted:
         print(f"seeded {inserted} talents")
 
     # v1.5 ANTI-OVERFIT-1: opt-in live-model bridge. Default path
-    # (no --use-claude-code) is byte-identical to the v0.1 harness;
-    # the seam kwargs are all None and run_multi_trial threads them as
-    # such (every default factory / client = the existing direct-SDK
-    # path). With --use-claude-code, every trial's compose_and_run +
-    # optional judge_diff path runs through ClaudeCodeCaller.
+    # (no --agent-sdk) is byte-identical to the v0.1 harness; the seam
+    # kwargs are all None and run_multi_trial threads them as such (every
+    # default factory / client = the existing direct-SDK path). With
+    # --agent-sdk, every trial's compose_and_run + optional judge_diff
+    # path runs through AgentSdkCaller.
     llm_factory = None
     signature_client = None
     matcher_client = None
     signature_cache = None
     judge_client = None
-    if args.use_claude_code:
-        from liquid_org.composition.bridge import build_claude_code_seams
-        seams = build_claude_code_seams("opus")
-        llm_factory = seams["llm_factory"]
-        signature_client = seams["signature_client"]
-        matcher_client = seams["matcher_client"]
-        signature_cache = seams["signature_cache"]
-        judge_client = seams["judge_client"]
-        print("=== mode: claude -p bridge (live Opus) ===")
-    elif args.agent_sdk:
+    if args.agent_sdk:
         from liquid_org.composition.bridge import build_agent_sdk_seams
         seams = build_agent_sdk_seams("opus")
         llm_factory = seams["llm_factory"]
@@ -1271,17 +1351,15 @@ def main() -> None:
         judge_client = seams["judge_client"]
         print("=== mode: agent-sdk bridge (live Opus, tool-using) ===")
 
-    with tempfile.TemporaryDirectory(prefix="liquid-multitrial-") as tmp:
-        repos_dir = Path(tmp)
+    def _run(repos_dir: Path):
         print(
-            f"running {len(TASKS)} tasks × 2 modes × {trials_per_cell} trials = "
-            f"{len(TASKS) * 2 * trials_per_cell} cells"
+            f"running {len(tasks)} tasks × 2 modes × {trials_per_cell} trials = "
+            f"{len(tasks) * 2 * trials_per_cell} cells"
         )
         print(f"trial repos: {repos_dir}")
         print()
-
-        records = run_multi_trial(
-            TASKS,
+        return run_multi_trial(
+            tasks,
             engine=engine,
             repos_dir=repos_dir,
             trials_per_cell=trials_per_cell,
@@ -1292,7 +1370,17 @@ def main() -> None:
             judge_client=judge_client,
         )
 
-    print(trial_records_to_table(records))
+    if args.repos_dir:
+        repos_dir = Path(args.repos_dir)
+        repos_dir.mkdir(parents=True, exist_ok=True)
+        print(f"=== repos dir: {repos_dir} (persisted, not auto-deleted) ===")
+        records = _run(repos_dir)
+    else:
+        with tempfile.TemporaryDirectory(prefix="liquid-multitrial-") as tmp:
+            records = _run(Path(tmp))
+
+    if not args.quiet:
+        print(trial_records_to_table(records))
     print()
     print("=== cell summary (mean ± stddev raw composite) ===")
     summary = cell_summary(records)
@@ -1312,14 +1400,26 @@ def main() -> None:
         print(f"{task_key:<22}  ON  {_fmt(on)}  |  OFF {_fmt(off)}")
     print()
 
-    # Aggregate retrieval lift: ON mean minus OFF mean, per task
+    # Aggregate retrieval lift: ON mean minus OFF mean, per task.
+    # Skip a task unless BOTH modes ran — `_print_lift_significance`
+    # requires the caller to filter missing pairs, and substituting 0.0
+    # for an absent mode would fabricate a spurious ±1.0 lift.
     print("=== retrieval lift (ON − OFF mean composite) ===")
+    on_means: list[float] = []
+    off_means: list[float] = []
     for task_key, modes in summary.items():
-        on_mean = modes.get("on", {}).get("mean_raw_composite", 0.0)
-        off_mean = modes.get("off", {}).get("mean_raw_composite", 0.0)
+        if "on" not in modes or "off" not in modes:
+            print(f"  {task_key:<22}  · (no signal)")
+            continue
+        on_mean = modes["on"].get("mean_raw_composite", 0.0)
+        off_mean = modes["off"].get("mean_raw_composite", 0.0)
+        on_means.append(on_mean)
+        off_means.append(off_mean)
         delta = on_mean - off_mean
         arrow = "↑" if delta > 0 else ("↓" if delta < 0 else "·")
         print(f"  {task_key:<22}  {arrow} {delta:+.3f}")
+    if not args.no_significance:
+        _print_lift_significance(on_means, off_means, axis_label="binary composite")
     print()
 
     # CEILING-ESCAPE: fine-grained retrieval lift. The binary block above is
@@ -1332,6 +1432,8 @@ def main() -> None:
         "=== retrieval lift (fine-grained, ON − OFF "
         "mean composite_fine_grained) ==="
     )
+    on_fines: list[float] = []
+    off_fines: list[float] = []
     for task_key, modes in summary.items():
         on_fine = modes.get("on", {}).get("mean_fine_grained")
         off_fine = modes.get("off", {}).get("mean_fine_grained")
@@ -1339,9 +1441,33 @@ def main() -> None:
             # No fine-grained signal in one of the cells (crash / no value).
             print(f"  {task_key:<22}  · (no signal)")
             continue
+        on_fines.append(on_fine)
+        off_fines.append(off_fine)
         delta = on_fine - off_fine
         arrow = "↑" if delta > 0 else ("↓" if delta < 0 else "·")
         print(f"  {task_key:<22}  {arrow} {delta:+.3f}")
+    if not args.no_significance:
+        _print_lift_significance(on_fines, off_fines, axis_label="fine-grained")
+    print()
+
+    # COST-AXIS (2026-06-12 sweep): retrieval's cheapest real win is
+    # "same quality, fewer tokens" (SCALE, arXiv:2601.11147) — ON
+    # skipping composition LLM calls is invisible to every quality
+    # axis above but shows up here as a NEGATIVE token delta.
+    # DIAGNOSTIC only; selection never reads cost.
+    print("=== cost (ON − OFF mean LLM tokens per trial) ===")
+    for task_key, modes in summary.items():
+        on_tok = modes.get("on", {}).get("mean_llm_total_tokens")
+        off_tok = modes.get("off", {}).get("mean_llm_total_tokens")
+        if on_tok is None or off_tok is None:
+            print(f"  {task_key:<22}  · (no signal)")
+            continue
+        delta = on_tok - off_tok
+        arrow = "↓" if delta < 0 else ("↑" if delta > 0 else "·")
+        print(
+            f"  {task_key:<22}  {arrow} {delta:+9.0f} tok  "
+            f"(ON {on_tok:.0f} vs OFF {off_tok:.0f})"
+        )
     print()
     print(f"persisted to {db_url}")
 

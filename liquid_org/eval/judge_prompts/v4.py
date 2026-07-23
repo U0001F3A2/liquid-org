@@ -53,7 +53,7 @@ v4 must be re-calibrated against:
   is the seed REAL case; FAKE bug-fix cases will need to be
   hand-constructed or recorded during the first real-repo dogfood.
 
-`scripts/judge_calibration.py --prompt-version v4` runs all sets.
+the judge calibration tooling runs all sets.
 """
 
 from __future__ import annotations

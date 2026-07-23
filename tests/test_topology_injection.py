@@ -57,21 +57,28 @@ def _runnable_mutant() -> SeedTopology:
 
 
 def _unrunnable_mutant() -> SeedTopology:
-    """A diamond fan-in: reader and proposer BOTH handoff to runner.
+    """A handoff CYCLE: reader -> proposer -> reader.
 
-    Two nodes write `messages` in the same superstep, and the DAG
-    compiler's OrgState has no message reducer, so this raises at run
-    time. Cycle 3's run-and-judge gate relies on such mutants
-    surfacing an error rather than silently corrupting state.
+    The DAG compiler topologically sorts handoff/broadcast edges; a cycle
+    among them has no valid run order, so compile_dag_org raises ValueError.
+    This is a GENUINELY unrunnable mutant.
+
+    (Before the DAG reducer fix this fixture was a diamond fan-in that raised
+    InvalidUpdateError only because the DAG state lacked message/artifact
+    reducers — but that was a BUG: fan-in is a supported topology
+    [PARALLEL_FAN_IN, ADVERSARIAL_TRIANGLE are first-class seeds], so a fan-in
+    mutant must RUN and be judged on merit, not crash. A cyclic handoff graph
+    is unrunnable for a legitimate reason.) Cycle 3's run-and-judge gate
+    relies on such mutants surfacing an error rather than silently corrupting
+    state.
     """
     return SeedTopology(
-        name="diamond-fan-in-mutant",
-        description="reader + proposer both feed runner (fan-in)",
+        name="cyclic-handoff-mutant",
+        description="reader and proposer hand off to each other (cycle)",
         slots=LINEAR.slots,
         edges=(
-            SeedEdge("reader", "runner", "handoff"),
-            SeedEdge("proposer", "runner", "handoff"),
-            SeedEdge("runner", "auditor", "handoff"),
+            SeedEdge("reader", "proposer", "handoff"),
+            SeedEdge("proposer", "reader", "handoff"),
         ),
     )
 
@@ -140,20 +147,18 @@ def test_runs_and_persists_mutant_then_rehydrates():
 
 
 def test_unrunnable_mutant_surfaces_error_not_silent_corruption():
-    # Not every mutation compiles to a runnable graph. A fan-in mutant
-    # raises (reducer-less OrgState rejects concurrent message writes)
-    # rather than silently corrupting state. Cycle 3's run-and-judge
-    # gate relies on this: a mutant that can't run must be detectably
-    # rejected, never quietly promoted.
-    from langgraph.errors import InvalidUpdateError
-
+    # Not every mutation compiles to a runnable graph. A handoff-CYCLE mutant
+    # has no valid topological order, so the DAG compiler raises ValueError
+    # rather than silently corrupting state. Cycle 3's run-and-judge gate
+    # relies on this: a mutant that can't run must be detectably rejected,
+    # never quietly promoted.
     engine = _seeded_engine()
-    # Specific exception, not bare Exception — a broad catch would pass
-    # on any error and mask "compiler correctly rejected fan-in" vs
-    # "something else blew up" (expert test review nit).
+    # Specific exception, not bare Exception — a broad catch would pass on any
+    # error and mask "compiler correctly rejected the cycle" vs "something
+    # else blew up" (expert test review nit).
     import pytest
 
-    with pytest.raises(InvalidUpdateError):
+    with pytest.raises(ValueError, match="cycle"):
         compose_and_run_with_topology(
             "task", _unrunnable_mutant(), engine=engine,
             llm_factory=_stub_factory, signature=_sig(),

@@ -287,19 +287,6 @@ def main() -> None:
         "`UsageTracker` after each trial. Setting --max-usd 10 on a 20-trial "
         "real-repo cycle caps overnight runaway at $10 instead of $30-80+.",
     )
-    parser.add_argument(
-        "--use-claude-code",
-        action="store_true",
-        help=(
-            "v1.5 ANTI-OVERFIT-1: route the org (talents + signature + "
-            "matcher + judge) through `claude -p` (ClaudeCodeCaller) "
-            "instead of the direct Anthropic SDK. Required in environments "
-            "scoped to Claude-Code OAuth tokens (sk-ant-oat...) where the "
-            "SDK returns 401. Builds the 5-seam bridge via "
-            "composition.bridge.build_claude_code_seams; each trial gets "
-            "the same seam set (judge_client only used when --judge set)."
-        ),
-    )
     args = parser.parse_args()
 
     if args.list_tasks:
@@ -311,7 +298,7 @@ def main() -> None:
         print(
             "ERROR: REGISTRY is empty. v0.9 M4 ships the registry "
             "infrastructure but populating it with 5+ OSS bug specs "
-            "is a separate data work-item (see references/v0.9_design.md "
+            "is a separate data work-item (see design notes "
             "milestone 3). Add entries to "
             "`liquid_org/real_repo/registry.py::REGISTRY` and ensure "
             "`validate_registry(REGISTRY)` passes (run "
@@ -356,26 +343,14 @@ def main() -> None:
     # cares about THIS run).
     global_tracker().reset()
 
-    # v1.5 ANTI-OVERFIT-1: opt-in live-model bridge. Default path
-    # (no --use-claude-code) is byte-identical to the v0.9.2 harness;
-    # the bridge seams are None and run_one_real_repo_trial defaults to
-    # the direct-SDK path (which 401s on Claude-Code OAuth tokens).
-    # With --use-claude-code, every trial threads ClaudeCodeCaller
-    # through composition + (optionally) judge_diff.
+    # Default composition seams: each trial uses the direct Anthropic
+    # SDK path. The seams are left None so run_one_real_repo_trial falls
+    # back to its built-in default-SDK clients.
     llm_factory = None
     signature_client = None
     matcher_client = None
     signature_cache = None
     judge_client = None
-    if args.use_claude_code:
-        from liquid_org.composition.bridge import build_claude_code_seams
-        seams = build_claude_code_seams("opus")
-        llm_factory = seams["llm_factory"]
-        signature_client = seams["signature_client"]
-        matcher_client = seams["matcher_client"]
-        signature_cache = seams["signature_cache"]
-        judge_client = seams["judge_client"]
-        print("=== mode: claude -p bridge (live Opus) ===", flush=True)
 
     start = time.monotonic()
     results: list[RealRepoTrialResult] = []

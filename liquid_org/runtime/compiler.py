@@ -75,6 +75,24 @@ class HubOrgState(TypedDict):
     parent_trace: str
 
 
+class DagOrgState(TypedDict):
+    """State for the DAG compiler.
+
+    LINEAR/DEBATE use OrgState and accumulate manually (single writer per
+    superstep). A DAG can FAN IN — several slots feeding one aggregator run
+    in the same LangGraph superstep — so its message/artifact keys need
+    REDUCERS, exactly like HubOrgState. Without them LangGraph raises
+    `InvalidUpdateError` on a fan-in and silently DROPS every prior output on
+    a sequential chain (each single-element node update replaces the key),
+    which also starves an aggregator node's upstream context (it reads
+    `state["messages"]`). No planner_brief (that is HUB-only).
+    """
+    task: str
+    messages: Annotated[list[dict], add]
+    artifacts: Annotated[dict[str, str], _merge_artifacts]
+    parent_trace: str
+
+
 def _format_prior(messages: list[dict]) -> str:
     if not messages:
         return "(none)"
@@ -185,6 +203,13 @@ def compile_linear_org(
             f"compile_linear_org only handles topology 'linear'; got "
             f"{topology.name!r}. Use the specialized compiler for "
             f"{topology.name!r}."
+        )
+    # Guard the empty topology up front (the DAG compiler already does):
+    # slots[0]/slots[-1] below would otherwise IndexError on an empty slots
+    # tuple, a confusing crash for what is a degenerate-topology input.
+    if not topology.slots:
+        raise ValueError(
+            f"LINEAR compiler refuses empty topology {topology.name!r}"
         )
     non_handoff = [e for e in topology.edges if e.pattern != "handoff"]
     if non_handoff:
@@ -682,7 +707,7 @@ def _make_dag_node(
     matter for the prompt.
     """
 
-    def _node(state: OrgState) -> dict:
+    def _node(state: DagOrgState) -> dict:
         prior_block = ""
         if inbound_labels:
             # Look up each upstream slot's last message by node_label
@@ -777,10 +802,33 @@ def compile_dag_org(
         if edge.src in inbound and edge.dst in inbound:
             inbound[edge.dst].add(edge.src)
 
-    graph = StateGraph(OrgState)
+    # Count inbound ORDERING edges per slot (handoff/broadcast only).
+    # A slot with >1 ordering inbound is a fan-in node: a node that
+    # joins multiple upstream branches.
+    ordering_indeg: dict[str, int] = {label: 0 for label in slot_labels}
+    for _src, dst in ordering_edges:
+        if dst in ordering_indeg:
+            ordering_indeg[dst] += 1
+
+    # DagOrgState (not OrgState): reducer-equipped messages/artifacts so
+    # fan-in supersteps merge instead of raising InvalidUpdateError, and
+    # sequential chains accumulate instead of replacing.
+    graph = StateGraph(DagOrgState)
     for slot in topology.slots:
         talent = members[slot.label]
         caller = callers[talent["id"]]
+        # `defer=True` on a fan-in node makes LangGraph hold it until no
+        # other task is schedulable, then run it EXACTLY ONCE on the
+        # fully-accumulated state. Without this, a fan-in whose upstream
+        # branches finish in DIFFERENT supersteps (e.g. ADVERSARIAL_TRIANGLE's
+        # judge: defender finishes one superstep before the debate second-
+        # mover skeptic) fires once per arriving superstep — double-running
+        # the join and letting its first run see incomplete upstream state.
+        # LangGraph already fans in same-superstep branches once (e.g.
+        # PARALLEL_FAN_IN's aggregator), so deferring those is a harmless
+        # no-op; deferring is the topology-robust, edge-preserving join
+        # barrier (no superstep math, no pruning of declared handoff edges,
+        # so the debate fall-through ordering below is untouched).
         graph.add_node(
             slot.label,
             _make_dag_node(
@@ -789,23 +837,46 @@ def compile_dag_org(
                 caller,
                 sorted(inbound[slot.label]),  # sorted for prompt determinism
             ),
+            defer=ordering_indeg[slot.label] > 1,
         )
 
-    # Wire execution edges: topo-order chain + the explicit
-    # ordering_edges (so handoff/broadcast are respected). The chain
-    # ensures every node has a path from START even if no inbound
-    # edge in the topology; the explicit edges preserve the
-    # topology author's intent for parallel execution branches
-    # (LangGraph respects the first-completion fan-in semantics).
-    graph.add_edge(START, order[0])
+    # Wire execution edges: every TRUE source gets START + the explicit
+    # ordering_edges (so handoff/broadcast are respected) + a fall-
+    # through chain for slots reachable only via debate/feedback.
+    #
+    # A "true source" is a slot with NO inbound edge of ANY kind
+    # (`not inbound[label]`). Every one of them must start from START,
+    # not just order[0]: when a topology has multiple independent
+    # sources (e.g. reader AND proposer both handing off to runner),
+    # giving only order[0] a START edge wrongly sequentializes the
+    # other source after the previous topo node AND double-runs a
+    # shared downstream (runner fires once per inbound chain).
+    explicit_dsts = {dst for _, dst in ordering_edges}
+    started: set[str] = set()
+    for label in order:
+        if not inbound[label]:
+            graph.add_edge(START, label)
+            started.add(label)
+    # Entrypoint guarantee: a topology whose every slot has some inbound
+    # edge (e.g. a mutual debate like ADVERSARIAL_TRIANGLE, where the two
+    # debaters each cite the other) has NO true source, so the loop above
+    # added no START edge. The topo head (`order[0]`) always has no inbound
+    # ORDERING edge — it's a root of the execution DAG — so START it to
+    # provide the entrypoint. The fall-through chain below then orders any
+    # debate-only second mover after it, exactly as before this fix.
+    if order[0] not in started:
+        graph.add_edge(START, order[0])
     for src, dst in ordering_edges:
         graph.add_edge(src, dst)
-    # Fall through any slot with no explicit inbound ordering edge:
-    # chain it after the previous slot in topo order so it doesn't
-    # become unreachable.
-    explicit_dsts = {dst for _, dst in ordering_edges}
+    # Fall through any slot reachable ONLY via debate/feedback edges
+    # (it has inbound edges, but none are ordering edges, so it's not
+    # an explicit ordering dst and not a true source). Chain it after
+    # the previous slot in topo order so a debate "second mover" still
+    # runs after its counterpart and sees the prior output — preserving
+    # debate/feedback semantics. True sources (handled above) and
+    # explicit ordering dsts are skipped.
     for prev_label, label in zip(order, order[1:]):
-        if label not in explicit_dsts:
+        if label not in explicit_dsts and inbound[label]:
             graph.add_edge(prev_label, label)
     graph.add_edge(order[-1], END)
 

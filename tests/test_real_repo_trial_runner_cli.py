@@ -50,7 +50,7 @@ def test_empty_registry_exits_with_helpful_error():
     REGISTRY. Helpful failure > silent no-op."""
     proc = _run_cli(expect_exit=3)
     assert "REGISTRY is empty" in proc.stderr
-    assert "v0.9_design.md" in proc.stderr
+    assert "design notes" in proc.stderr
     assert "validate_registry" in proc.stderr
 
 

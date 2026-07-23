@@ -27,10 +27,72 @@ from liquid_org.real_repo.spec import RepoSpec
 from liquid_org.store.db import create_all, make_engine
 from scripts.self_evolve_loop import (
     _MAX_HOURS_SINCE_EXTERNAL_DOGFOOD,
+    _PER_TASK_FAIL_CAP,
     _check_external_dogfood_recency,
     _class_has_live_catalog,
     _max_hours_for_class,
+    _next_actionable_task,
+    _register_failure,
 )
+
+
+# ---------------------------------------------------------------------------
+# v1.6 skip-stuck-task loop robustness (pure helpers)
+# ---------------------------------------------------------------------------
+
+
+class _FakeTask:
+    """Minimal stand-in for SelfModTask: a key + a predicate over repo_root."""
+
+    def __init__(self, key, done):
+        self.key = key
+        self._done = done
+
+    def predicate(self, _repo_root):
+        return self._done
+
+
+def test_next_actionable_skips_done_and_skipped_picks_first():
+    tasks = [
+        _FakeTask("a", done=True),    # already satisfied → skip
+        _FakeTask("b", done=False),   # would be picked...
+        _FakeTask("c", done=False),
+    ]
+    # b is the first incomplete, non-skipped task.
+    assert _next_actionable_task(tasks, set(), repo_root=None).key == "b"
+    # once b is skipped, the loop moves on to c (NOT stuck on b).
+    assert _next_actionable_task(tasks, {"b"}, repo_root=None).key == "c"
+    # all done-or-skipped → None (loop terminates instead of spinning).
+    assert _next_actionable_task(tasks, {"b", "c"}, repo_root=None) is None
+
+
+def test_register_failure_skips_after_cap():
+    counts, skipped = {}, set()
+    # First failures below the cap do NOT skip.
+    for _ in range(_PER_TASK_FAIL_CAP - 1):
+        assert _register_failure(counts, skipped, "x") is False
+    assert "x" not in skipped
+    # The failure that reaches the cap returns True and skips the task.
+    assert _register_failure(counts, skipped, "x") is True
+    assert "x" in skipped
+    assert counts["x"] == _PER_TASK_FAIL_CAP
+
+
+def test_stuck_task_does_not_starve_the_rest_of_the_backlog():
+    """End-to-end of the skip logic: a task that keeps failing gets skipped so
+    a later achievable task is still reachable (the bug this fixes: the loop
+    pinned on the first failing task until the global circuit-breaker)."""
+    tasks = [_FakeTask("hard", done=False), _FakeTask("easy", done=False)]
+    counts, skipped = {}, set()
+    # 'hard' is picked and fails up to the cap → gets skipped.
+    while True:
+        nxt = _next_actionable_task(tasks, skipped, repo_root=None)
+        if nxt is None or nxt.key != "hard":
+            break
+        _register_failure(counts, skipped, nxt.key)
+    # After 'hard' is exhausted, 'easy' is now the actionable task.
+    assert "hard" in skipped
+    assert _next_actionable_task(tasks, skipped, repo_root=None).key == "easy"
 
 
 @pytest.fixture

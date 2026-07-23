@@ -22,7 +22,7 @@ What this DELIBERATELY does NOT do (deferred to milestone 2+):
 - Persist anything to liquid.db (one-shot exploration only)
 
 Usage:
-    uv run python scripts/real_repo_smoke.py
+    uv run python scripts/tools/real_repo_smoke.py
 
 If it prints `SMOKE PASS`, the shape is viable. If it prints
 `SMOKE FAIL: <reason>`, that reason is the first blocker to attack
@@ -31,6 +31,7 @@ before milestone 2.
 
 from __future__ import annotations
 
+import argparse
 import subprocess
 import sys
 import tempfile
@@ -200,6 +201,16 @@ def _build_bug_report_task(assertion_summary: str) -> str:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="v0.9 milestone 1 smoke test — orchestrator on a non-toy repo."
+    )
+    parser.add_argument(
+        "--db-path",
+        type=str,
+        help="path to sqlite database file (default: uses DEFAULT_DB_URL)",
+    )
+    args = parser.parse_args()
+
     print("=== v0.9 milestone 1 smoke ===")
     print("  fixture: synthesized string_pad package with one off-by-one")
     print(f"  failing test: {_FAILING_TEST_NODEID}")
@@ -224,7 +235,8 @@ def main() -> int:
         # auditable post-hoc), but no grader runs and the recorder path
         # treats it as task_class="smoke" so it doesn't pollute the
         # dogfood task_class distribution.
-        engine = make_engine(DEFAULT_DB_URL)
+        db_url = f"sqlite:///{args.db_path}" if args.db_path else DEFAULT_DB_URL
+        engine = make_engine(db_url)
         create_all(engine)
         seed_talents_into(engine)
 

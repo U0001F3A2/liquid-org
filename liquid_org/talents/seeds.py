@@ -5,7 +5,7 @@ with in W2. Designed to be composable: each declares what it does, what
 "good" looks like, what it *won't* do (so other talents fill those slots),
 and the expected output shape.
 
-The seed roster matches PRD §7 (refactor domain). Tool names are symbolic
+The seed roster matches the design spec §7 (refactor domain). Tool names are symbolic
 in v0.1 — W2 resolves them to actual tool implementations.
 """
 

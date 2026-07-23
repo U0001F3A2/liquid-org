@@ -136,3 +136,68 @@ def test_apply_diff_returns_error_for_malformed_patch(tmp_path: Path):
     assert ok is False
     assert msg  # some error message present
     assert not (repo / ".liquid_patch.diff").exists()
+
+
+def _commit_all(repo: Path) -> None:
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"],
+        cwd=repo,
+        check=True,
+    )
+
+
+def test_apply_diff_reconstructs_rangeless_hunk_header(tmp_path: Path):
+    """LLMs (esp. via the claude-code transport) emit @@ headers with NO
+    line ranges, e.g. ``@@ def main():``. Plain ``git apply`` rejects these
+    ("No valid patches in input"); the fallback repairs the header by
+    locating the hunk's context in the file and recomputing counts.
+
+    Regression for the self-evolve loop's first observed apply=False
+    failure (graph a calibration graph, run_multi_trial --quiet task).
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    # 20 filler lines so the hunk's true start (21) differs from a naive 1.
+    src = "".join(f"line{i}\n" for i in range(1, 21))
+    src += "def main():\n    x = 1\n    return x\n"
+    (repo / "m.py").write_text(src)
+    _git_init(repo)
+    _commit_all(repo)
+
+    rangeless = (
+        "--- a/m.py\n"
+        "+++ b/m.py\n"
+        "@@ def main():\n"
+        " def main():\n"
+        "     x = 1\n"
+        "-    return x\n"
+        "+    return x + 1\n"
+    )
+    ok, msg = apply_diff(rangeless, repo)
+    assert ok, f"fallback should reconstruct + apply, got: {msg}"
+    assert "reconstructed" in msg
+    assert "return x + 1" in (repo / "m.py").read_text()
+    assert not (repo / ".liquid_patch.diff").exists()
+
+
+def test_apply_diff_fast_path_still_used_for_valid_diff(tmp_path: Path):
+    """A well-formed diff applies on the fast path (message is plain
+    'applied', not the reconstruction path)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "foo.py").write_text("def foo():\n    return 1\n")
+    _git_init(repo)
+    _commit_all(repo)
+    diff = dedent(
+        """\
+        --- a/foo.py
+        +++ b/foo.py
+        @@ -1,2 +1,2 @@
+         def foo():
+        -    return 1
+        +    return 2
+        """
+    )
+    ok, msg = apply_diff(diff, repo)
+    assert ok and msg == "applied"

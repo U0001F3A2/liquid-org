@@ -21,6 +21,7 @@ from liquid_org.runtime.safety import (
 )
 from liquid_org.feedback.significance import (
     bootstrap_ci,
+    format_lift_significance,
     min_detectable_effect,
     paired_wilcoxon,
 )
@@ -245,3 +246,42 @@ def test_min_detectable_effect_increases_with_power():
     mde_low = min_detectable_effect(n=10, alpha=0.10, power=0.50, sigma=0.15)
     mde_high = min_detectable_effect(n=10, alpha=0.10, power=0.95, sigma=0.15)
     assert mde_high > mde_low
+
+
+# ---------------------------------------------------------------------------
+# format_lift_significance (shared by run_multi_trial + dogfood_calibrated)
+# ---------------------------------------------------------------------------
+
+
+def test_format_lift_significance_renders_full_block():
+    """With >= 2 paired tasks the rendered block carries Wilcoxon + bootstrap
+    CI + MDE, labelled by axis, and uses a SINGLE percent sign (regression
+    guard for the old dogfood_calibrated '90%%' typo)."""
+    on = [1.0, 0.6, 0.9]
+    off = [0.8, 0.7, 0.7]
+    out = format_lift_significance(on, off, axis_label="binary composite")
+    assert "significance (binary composite):" in out
+    assert "paired Wilcoxon:" in out
+    assert "90% bootstrap CI on mean lift:" in out
+    assert "min detectable effect at N=3" in out
+    assert "%%" not in out  # the old inline copy mis-rendered this
+
+
+def test_format_lift_significance_skips_below_two_pairs():
+    """Fewer than 2 paired tasks → a one-line 'skipped' explanation, not a
+    bare delta (and never a crash)."""
+    out = format_lift_significance([1.0], [0.5], axis_label="fine-grained")
+    assert out == "  (significance skipped for fine-grained: <2 paired tasks)"
+
+
+def test_format_lift_significance_skips_on_length_mismatch():
+    """Mismatched ON/OFF list lengths are treated as 'skipped', not scored."""
+    out = format_lift_significance([1.0, 0.9], [0.5], axis_label="x")
+    assert "significance skipped for x" in out
+
+
+def test_format_lift_significance_returns_string_does_not_print(capsys):
+    """The helper RETURNS the block (caller prints) — it must not print
+    anything itself, so callers control spacing."""
+    format_lift_significance([1.0, 0.6], [0.8, 0.7], axis_label="x")
+    assert capsys.readouterr().out == ""

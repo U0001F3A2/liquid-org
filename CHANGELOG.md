@@ -10,12 +10,12 @@ milestones, not formal releases.
 
 ## [Unreleased]
 
-### v1.5 — live topology mutation (branch `selfdev/v1.5-topology-mutation`)
+### v1.5 — live topology mutation
 
 A self-development increment: the system can generate, run, evaluate,
 and (gated) adopt machine-mutated graph topologies. Built in two
 3-cycle batches with an expert-review + adversarial-review cycle
-between them (see `references/v1_5_*` and `references/HARNESS_v2.md`).
+between them (see internal notes and design notes).
 
 - **Persistence** — graphs persist their full topology STRUCTURE
   (`runtime_config.topology_struct`), so machine-mutated topologies
@@ -45,7 +45,7 @@ Starting at v1.0 the project moved to a milestone-numbered cadence
 (`v<MAJOR>.<MINOR>-m<N>[.X]`) where each milestone ships its own
 adversarial-review cycle + fix bundle, and per-milestone narrative
 lives in commit messages + the consolidated
-[`references/RISK_REGISTER.md`](./references/RISK_REGISTER.md) rather
+design notes rather
 than here. The list below is just an index — run
 `git log --oneline --grep="^v1\."` for the full chronology.
 
@@ -74,11 +74,10 @@ prompt, single-transaction promoter write, etc.).
 
 **v1.4 — Repo cleanup** (in progress as of 2026-05-27):
 M1 housekeeping (.gitignore + 8 stale scripts deleted), M2
-references archive structure + INDEX + ARCHIVE + RISK_REGISTER,
+references archive structure,
 M3 documentation (README refresh + ONBOARDING.md + liquid_org/
 README.md), M4–M8 aggressive renames + 4 big refactors, M9
-adversarial review on the cleanup bundle. Plan at
-a local plan file.
+adversarial review on the cleanup bundle.
 
 ### v0.8.1 — `coverage_expected` on SelfModTask (mitigation for the v0.8 coverage-gate vs. scripts/* mismatch)
 
@@ -94,7 +93,7 @@ legitimate `--db-path` flag. `compute_coverage_changed_lines` returns
 a real `0.0`, the v0.8 gate's `vacuous` branch fires, and
 `_gate_decision` returns `"vacuous"`. **Every current self-mod task
 would have been REFUSED by the v0.8 gate as shipped.** The five
-historical self-mod commits on main (`5677e8b`..`bb46c27`) only got
+historical self-mod commits on main only got
 merged because they predate the gate; the next continuous-evolution
 loop run would trip the 3-strike circuit breaker on the first
 invocation.
@@ -146,7 +145,7 @@ the gate-vs-task mismatch EXPLICIT at registration time. Three values:
 existing tests unchanged (253 → 262).
 
 **Historical-commit simulation:** running the v0.8.1 gate against the
-five historical self-mod commits (5677e8b..bb46c27) — all targeting
+five historical self-mod commits — all targeting
 `scripts/dogfood_calibrated.py` or `scripts/run_multi_trial.py` —
 would resolve to `coverage_policy="uncovered"` via the auto-probe
 (no `tests/*` file mentions either script's module path), skip the
@@ -377,11 +376,11 @@ them.
 
 - `v1.py` — byte-exact copy of the original v0.8 prompt body that
   calibrated 20/20 against the validator/dict-key corpus described
-  in `scripts/judge_calibration.py`. Preserved unchanged so any
+  in the judge calibration tooling. Preserved unchanged so any
   verdict that ever ran under v1 stays replayable.
 - `v2.py` — v1's body + two new CLI-flag few-shots (1 FAKE, 1 REAL).
   The REAL example is patterned after the `--quiet` flag from
-  `g-d0fe64a64f20` (one of the four real self-mods from the v0.8
+  a calibration graph (one of the four real self-mods from the v0.8
   loop). The FAKE strips the `args.quiet` read-out so the flag is
   parsed but never used — the judge should now recognize this as
   inert.
@@ -416,8 +415,8 @@ them.
   smoke-confirmation that the new harness still routes correctly
   through the registry — same prompt, same verdicts.
 - v2 prompt against the 4 successful self-mods from the v0.8 loop
-  (`g-d0fe64a64f20`, `g-864497f2a55b`, `g-b269590ff39b`,
-  `g-dd575a0962de` — all genuine CLI-flag additions): **4/4
+  (a calibration graph, a calibration graph, a calibration graph,
+  a calibration graph — all genuine CLI-flag additions): **4/4
   decision=True**. The v2 few-shots successfully steer the judge to
   recognize "args.X is parsed AND read AND gates behavior" as REAL.
 
@@ -534,7 +533,7 @@ yet `test_helper_exists` passes and composite hits 1.0.
   truncated responses — all yield `decision=False`. A flaky judge
   cannot leak a bad patch.
 
-**Calibration (20 graphs from `liquid_artifacts/`, blind-run against
+**Calibration (20 graphs from local runs, blind-run against
 the live Haiku API):**
 
   - 7 known-fake-helper graphs (composite=1.0 but helper is dead code)
@@ -544,11 +543,11 @@ the live Haiku API):**
   Result: **20/20 correct.** TP=13, TN=7, FP=0, FN=0. All verdicts
   came back with confidence ≥0.95. Well above the ≥18/20 gate
   threshold for shipping as the merge gate. Calibration recorded in
-  `judge_calibration_results.json`; run reproduction in
-  `scripts/judge_calibration.py`.
+  the calibration results file; run reproduction in
+  the judge calibration tooling.
 
 **Observed weak spot during calibration:** on three of the FAKE
-graphs (g-17782f7266df, g-b971d47b8f27, g-f4cec85c5be2), the judge
+graphs (a calibration graph, a calibration graph, a calibration graph), the judge
 reached the right verdict but mis-described the structural reason —
 it called the helper call "AFTER an early return" when the call had
 actually REPLACED the original return inside the if-branch. The
@@ -597,7 +596,7 @@ All mocked LLM; calibration is the only live-API path.
 
 **Two parallel v0.7 experiments shipped together: continuous grader axes
 (measurement) + patch.diff in BM25 index (mechanism).** Per
-`pre_registration_v0_7.md` the continuous axes were predicted to reduce
+the v0.7 evaluation notes the continuous axes were predicted to reduce
 per-cell stddev meaningfully; the first dogfood showed only ~4% reduction
 because the dominant variance source is whole-trial pass/fail
 (task-level binary), not within-pass scoring granularity. We shipped
@@ -650,7 +649,7 @@ in the v0.7 design note).
   this branch is exploratory and NOT on `main`.
 
 #### Notes
-- Branch `v0.7-fts-patch-content` is intentionally not merged. Decide
+- The v0.7 FTS-patch-content work is intentionally not merged. Decide
   before promoting: should `trace_excerpt` stay separate now that
   `patch_diff` is in the index, or should we collapse the two columns?
   (Their tokenizer + BM25 ranking is shared either way; the column split
@@ -660,8 +659,8 @@ in the v0.7 design note).
 
 Planned for v0.4+ (post-evaluation-methodology):
 - Live tool wiring for talents (currently LLM-narrator-only — see
-  `references/NOTES.md` §4 for MetaGPT's executable-feedback comparison).
-- Operator catalog expansion to 6+ topologies (AFlow-style; see NOTES §5).
+  design notes §4 for MetaGPT's executable-feedback comparison).
+- Operator catalog expansion to 6+ topologies (AFlow-style).
 - LangSmith tracing integration (`langsmith` already in deps).
 - Baseline-pass-rate filtering for task design (see
   `references/EVAL_METHODOLOGY.md` — the field-proven fix for our
@@ -719,7 +718,7 @@ already available from `ruff`/`pytest` into three new additive axes.
   of ruff_fraction + pytest_fraction + ast_score). The `AXES` tuple
   in `feedback.recorder` grows from 4 to 7 keys; `normalize_axes`
   automatically z-scores the new ones.
-- `pre_registration_v0_7.md`: addendum to the v0.1 pre-registration
+- the v0.7 evaluation notes: addendum to the v0.1 the frozen evaluation baseline
   documenting the new formulas, the empirical motivation (the
   0.000/+0.375 swing), why the new axes are additive (not a
   replacement), and the hypothesis that gates merging to main.
@@ -739,7 +738,7 @@ already available from `ruff`/`pytest` into three new additive axes.
 ### Changed
 
 - `grader_result_to_axes` returns a 7-key dict (was 4-key). The four
-  v0.1 keys keep their pre-registered values byte-identically. Two
+  v0.1 keys keep their frozen values byte-identically. Two
   existing tests that asserted exact dict equality on the 4-key shape
   (`test_grader_result_to_axes_composite_is_mean`,
   `test_change_applied_false_zeros_all_axes`) updated to assert
@@ -750,9 +749,9 @@ already available from `ruff`/`pytest` into three new additive axes.
 
 ### Not changed (deliberately)
 
-- `pre_registration.md` itself. v0.1 stays frozen. Any future
+- the frozen v0.1 baseline itself. v0.1 stays frozen. Any future
   promotion of `composite_fine_grained` to primary metric needs its
-  own pre-registration document.
+  own the frozen evaluation baseline document.
 - Matcher / orchestrator / retrieval / Pareto gate / Revise / Thompson
   counters all still read `raw_outcome.axes.composite` (v0.1). The
   v0.7 axes are recorded but not yet load-bearing for any decision
@@ -774,7 +773,7 @@ already available from `ruff`/`pytest` into three new additive axes.
   ruff side. The decay shape has correct endpoints (0 violations
   = 1.0) and is monotone — good enough for "this refactor is
   closer to clean than that one" without claiming arithmetic
-  composability. See `pre_registration_v0_7.md` for the rationale.
+  composability. See the v0.7 evaluation notes for the rationale.
 
 ---
 
@@ -1265,7 +1264,7 @@ three address the failure modes the dogfood data exposed.
 - **Pareto-style retrieval** (`orchestrator._fetch_candidates`):
   per-(decision_depth × output_modality) bucket, return the top-scoring
   graph AND the most-recent graph. Direct GEPA Table 3 application
-  (NOTES.md §8: Pareto +12.44% vs flat +6.05%). Bounded by
+  (design notes §8: Pareto +12.44% vs flat +6.05%). Bounded by
   `CANDIDATE_LIMIT = 12`.
 - **Session 429 cache** (`composition.llm.ModelFallbackCaller`): tracks
   `_known_failing_models` per instance; subsequent calls skip cached
@@ -1346,7 +1345,7 @@ calls to remove a confound.
   Confirmed empirically in the N=5 baseline.
 - **Matching must be deterministic** so a re-run of the same store
   produces the same `parent_graph_id` chain — needed for replayability
-  (PRD §4 hard metric #4).
+  (the design spec §4 hard metric #4).
 - **Talent calls deliberately keep API default temperature.** Talents may
   want stylistic variation (proposer exploring different refactors). Only
   the meta-layer needs reproducibility.
@@ -1368,7 +1367,7 @@ calls to remove a confound.
 input grows from ~200 bytes (signature + score) to ~2-4KB (signature +
 score + execution-trace excerpt). Direct implementation of the Meta-Harness
 Table 3 finding (full-trace feedback ≫ scores-only) — see
-[references/NOTES.md §1](./references/NOTES.md#1-meta-harness--end-to-end-optimization-of-model-harnesses-260328052v1pdf).
+design notes §1.
 
 ### Added
 - `liquid_org/store/artifacts.py` — per-graph artifact writer/reader. Writes
@@ -1415,8 +1414,7 @@ Table 3 finding (full-trace feedback ≫ scores-only) — see
 
 ## [0.1.0] — 2026-05-13
 
-**Initial implementation.** Full four-component architecture from PRD
-(`proposal.md`): Talent Pool, Org Graph Store, Composition Layer, Feedback
+**Initial implementation.** Full four-component architecture: Talent Pool, Org Graph Store, Composition Layer, Feedback
 Loop. End-to-end dogfood loop verified against real Claude.
 
 ### Added
@@ -1465,9 +1463,9 @@ Loop. End-to-end dogfood loop verified against real Claude.
   over (task × {ON, OFF} × N trials). `cell_summary` reports mean ±
   sample-stddev and retrieval lift per task.
 - **Contracts + docs**: `contracts/01_talent.md` … `04_feedback.md`,
-  `pre_registration.md` (W3-frozen metrics), `proposal.md` (full PRD).
-- **References** (`references/`): 26 academic papers via Git LFS,
-  `INDEX.md` (themed + prioritized), `NOTES.md` (deep notes on the 7
+  the frozen v0.1 baseline (W3-frozen metrics).
+- **References** (`references/`): academic papers via Git LFS,
+  design notes (themed + prioritized), design notes (deep notes on the 7
   ⭐⭐⭐ must-reads + cross-paper synthesis).
 - **Scripts**: `demo_loop.py` (synthetic data), `dogfood_one_task.py`
   (real Claude, single task), `dogfood_one_task_haiku.py` (Haiku-forced
@@ -1492,7 +1490,7 @@ Loop. End-to-end dogfood loop verified against real Claude.
 - Talents are LLM-narrators in v0.1 — they describe what *would* happen
   ("I'd run pytest and report results") rather than executing tools. The
   *external* grader (`liquid_org.eval.grader`) provides ground-truth
-  signal. Real tool wiring is v0.3+ scope (see `references/NOTES.md` §4
+  signal. Real tool wiring is v0.3+ scope (see design notes §4
   for MetaGPT's executable-feedback comparison).
 - Multi-trial dogfood N=3 on 4 tasks (2026-05-14): first directional
   retrieval lift observed on `extract-helper` task (+0.333 raw composite

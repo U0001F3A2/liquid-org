@@ -19,7 +19,7 @@ design review:
   - |ρ| < 0.15 across the board → settles the question: log-only forever,
     no costume-change Goodhart risk worth taking.
 
-Output: a markdown report at `/tmp/diff_axes_correlation.md`.
+Output: a markdown report at `/tmp/design notes.
 
 Pure stdlib. Spearman computed by ranking each list and Pearson-ing the
 ranks (the textbook formula); no scipy.
@@ -36,7 +36,7 @@ from pathlib import Path
 # the artifacts root is at the repo root, three parents up.
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 ARTIFACTS = REPO_ROOT / "liquid_artifacts"
-REPORT_PATH = Path("/tmp/diff_axes_correlation.md")
+REPORT_PATH = Path("/tmp/design notes")
 
 sys.path.insert(0, str(REPO_ROOT))
 
@@ -270,7 +270,7 @@ def _render_report(rows: list[dict]) -> str:
         verdict = (
             "**PROMOTE-WORTHY**: ≥2 of the 3 calibrated tasks have "
             "|ρ| > 0.3. Per the review, this clears the bar for a follow-up "
-            "pre-registration that could make `diff_lines` / `files_touched` "
+            "the frozen evaluation baseline that could make `diff_lines` / `files_touched` "
             "load-bearing."
         )
     elif n_weak == len(calibrated_rhos) and len(calibrated_rhos) >= 2:

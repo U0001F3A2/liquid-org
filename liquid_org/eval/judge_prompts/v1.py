@@ -2,7 +2,7 @@
 
 This is the prompt body that shipped with the original v0.8 llm-judge
 merge (`3ff049b`) and was calibrated 20/20 against the corpus described
-in `scripts/judge_calibration.py`. The few-shots target the
+in the judge calibration tooling. The few-shots target the
 validator-extract-helper failure mode — a helper is defined but never
 actually executed because the original inline logic still runs first.
 

@@ -47,6 +47,14 @@ class _FakeAssistantMessage:
         self.content = content
 
 
+class _FakeResultMessage:
+    """Stand-in for claude_agent_sdk.ResultMessage — carries token usage."""
+
+    def __init__(self, usage=None, model_usage=None) -> None:
+        self.usage = usage
+        self.model_usage = model_usage
+
+
 class _FakeOptions:
     """Captures the kwargs the caller passed so tests can assert on them."""
 
@@ -76,6 +84,7 @@ def _make_fake_sdk(messages, *, options_sink=None):
     mod.query = _query
     mod.AssistantMessage = _FakeAssistantMessage
     mod.TextBlock = _FakeTextBlock
+    mod.ResultMessage = _FakeResultMessage
     return mod
 
 
@@ -122,6 +131,52 @@ def test_caller_no_output_returns_empty_string(monkeypatch):
     _install_fake_sdk(monkeypatch, [])
     caller = AgentSdkCaller(tools="none")
     assert caller("x") == ""
+
+
+# ---------------------------------------------------------------------------
+# COST-AXIS: AgentSdkCaller feeds the usage tracker (the HIGH review finding —
+# the production transport must not leave the cost axis silently $0).
+# ---------------------------------------------------------------------------
+
+
+def test_caller_records_usage_from_result_message(monkeypatch):
+    from liquid_org.runtime import safety
+    from liquid_org.runtime.safety import UsageTracker
+
+    tracker = UsageTracker()
+    monkeypatch.setattr(safety, "_GLOBAL_TRACKER", tracker)
+
+    msgs = [
+        _FakeAssistantMessage([_FakeTextBlock("done")]),
+        _FakeResultMessage(
+            usage={"input_tokens": 1200, "output_tokens": 340},
+            model_usage={"claude-opus-4-7": {"inputTokens": 1200}},
+        ),
+    ]
+    _install_fake_sdk(monkeypatch, msgs)
+
+    out = AgentSdkCaller(model="opus", tools="none")("x")
+    assert out == "done"
+
+    in_tok, out_tok, usd = tracker.totals()
+    assert (in_tok, out_tok) == (1200, 340), "agent-sdk run must record its tokens"
+    # priced under the concrete model id from model_usage (not the 'opus' alias)
+    assert usd > 0.0
+    assert "claude-opus-4-7" in tracker.by_model
+
+
+def test_caller_without_result_message_records_nothing(monkeypatch):
+    # No ResultMessage in the stream (or an old SDK) → graceful no-op, the
+    # call still returns text and nothing crashes.
+    from liquid_org.runtime import safety
+    from liquid_org.runtime.safety import UsageTracker
+
+    tracker = UsageTracker()
+    monkeypatch.setattr(safety, "_GLOBAL_TRACKER", tracker)
+    _install_fake_sdk(monkeypatch, [_FakeAssistantMessage([_FakeTextBlock("hi")])])
+
+    assert AgentSdkCaller(tools="none")("x") == "hi"
+    assert tracker.totals() == (0, 0, 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +294,7 @@ def test_build_agent_sdk_seams_returns_5_keys():
     assert isinstance(seams["judge_client"], AgentSdkCaller)
     assert callable(seams["llm_factory"])
     # signature/matcher share an instance; judge is separate (apply-grade
-    # boundary invariant), mirroring build_claude_code_seams.
+    # boundary invariant).
     assert seams["matcher_client"] is seams["signature_client"]
     assert seams["judge_client"] is not seams["signature_client"]
 
@@ -401,12 +456,7 @@ def test_auto_resolves_to_agent_sdk_without_key(monkeypatch, tmp_path):
         resolved["hit"] = "agent-sdk"
         return fake_seams
 
-    # If auto wrongly picked claude-cli, THIS would raise instead.
-    def _claude_cli_boom(*a, **k):
-        raise AssertionError("auto picked claude-cli, expected agent-sdk")
-
     monkeypatch.setattr(bridge, "build_agent_sdk_seams", _fake_build)
-    monkeypatch.setattr(bridge, "build_claude_code_seams", _claude_cli_boom)
     import liquid_org.orchestrator as orch
     monkeypatch.setattr(
         orch, "compose_and_run",

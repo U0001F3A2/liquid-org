@@ -640,8 +640,7 @@ def record_outcome_for_graph(
         # it. Lets future code (and future humans) partition the DB by
         # schema-version + threshold-in-effect without having to infer
         # from created_at. Adds ~80 bytes per graph; zero runtime cost.
-        # See `~/.claude/projects/.../memory/adversarial-review-on-milestone.md`
-        # for the adversarial-review #5 finding that motivated this.
+        # Motivated by the adversarial-review #5 finding on milestone review.
         "grader_version": GRADER_VERSION,
         "gate_thresholds": _gate_thresholds_snapshot(),
     }

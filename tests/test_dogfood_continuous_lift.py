@@ -16,7 +16,7 @@ pinned at the ceiling.
 
 These continuous axes are DIAGNOSTIC ONLY — they are NOT z-scored, they
 NEVER feed selection/Thompson, and they NEVER alter the frozen v0.1
-`composite` (the pre-registered selection metric). These tests pin:
+`composite` (the frozen selection metric). These tests pin:
   (a) the per-row table grew a `fine` column;
   (b) the fine-grained lift section computes ON−OFF correctly and is
       NON-ZERO when ON/OFF fine-grained means differ — WHILE the binary

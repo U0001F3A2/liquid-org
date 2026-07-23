@@ -1,6 +1,6 @@
 """v1.0 task-generation subpackage.
 
-Per `references/v1.0_design.md`: the v1.0 auto-task-generator
+Per design notes: the v1.0 auto-task-generator
 synthesizes REGISTRY entries from a hybrid pipeline:
 
   Sources (vendored SWE-bench-Lite + GitHub Search)

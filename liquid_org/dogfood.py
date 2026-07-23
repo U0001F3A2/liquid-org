@@ -124,6 +124,22 @@ class DogfoodResult:
     # not the z-scored `normalized` dict. None when no signal.
     composite_fine_grained: float | None = None
     pytest_fraction: float | None = None
+    # COST-AXIS (2026-06-12 improvement sweep): LLM spend for THIS run's
+    # compose_and_run (signature + matcher + composition + org execution;
+    # NOT the judge — that's eval-side spend). Measured as the delta of
+    # the process-global UsageTracker around the call, which every live
+    # transport feeds (AnthropicCaller, AgentSdkCaller).
+    # Fake callers in tests never record usage, so these read 0 there.
+    # DIAGNOSTIC ONLY — never z-scored, never feeds selection/Thompson,
+    # never touches any composite. They exist because retrieval's
+    # cheapest real win is "same quality, fewer tokens" (SCALE,
+    # arXiv:2601.11147): ON skipping composition LLM calls is invisible
+    # to every quality axis but shows up here. Delta-correct under the
+    # sequential harness only; parallel dispatch needs per-worker
+    # trackers (see runtime/safety.py module docstring).
+    llm_input_tokens: int | None = None
+    llm_output_tokens: int | None = None
+    llm_usd: float | None = None
 
 
 def _snapshot_python_files(
@@ -194,7 +210,7 @@ def run_one_dogfood_task(
     """Run one full dogfood iteration. Idempotent w.r.t. inputs.
 
     `retrieval_enabled` toggles axis-2 matched-graph reuse. The dogfood
-    harness uses both modes (ON/OFF) to test the PRD's primary metric.
+    harness uses both modes (ON/OFF) to test the the design spec's primary metric.
 
     v0.8.1 (symmetric-grader): the external-task path now records the
     SAME grader axes as `self_mod.py::run_self_mod_attempt` —
@@ -216,6 +232,14 @@ def run_one_dogfood_task(
     before_snapshots = _snapshot_python_files(repo_path)
     talent_task = _enrich_task_with_repo_context(task_description, before_snapshots)
 
+    # COST-AXIS: snapshot the process-global usage tracker around
+    # compose_and_run so the run's LLM spend (composition + execution,
+    # not judging) is attributable to this graph. See the
+    # DogfoodResult field docs for scope/limitations.
+    from liquid_org.runtime.safety import global_tracker
+
+    _in0, _out0, _usd0 = global_tracker().totals()
+
     graph_id, state, signature = compose_and_run(
         talent_task,
         engine=engine,
@@ -225,6 +249,11 @@ def run_one_dogfood_task(
         signature_cache=signature_cache,
         retrieval_enabled=retrieval_enabled,
     )
+
+    _in1, _out1, _usd1 = global_tracker().totals()
+    llm_input_tokens = _in1 - _in0
+    llm_output_tokens = _out1 - _out0
+    llm_usd = round(_usd1 - _usd0, 6)
 
     proposer_output = state.get("artifacts", {}).get(PROPOSER_TALENT_ID, "")
     diff = extract_diff(proposer_output)
@@ -312,6 +341,18 @@ def run_one_dogfood_task(
         engine=engine,
         change_applied=apply_ok,
         no_op_reason=apply_msg if not apply_ok else None,
+        # COST-AXIS: persist the run's LLM spend into the raw_outcome
+        # blob via the v0.9 M5-A metadata seam — NOT as a z-scored
+        # axis, so the frozen axes/composites and the change_applied
+        # zeroing rule (reward-shaped) are untouched: spend is real
+        # even on a no-op run, and metadata survives the zeroing.
+        extra_metadata={
+            "llm_usage": {
+                "input_tokens": llm_input_tokens,
+                "output_tokens": llm_output_tokens,
+                "usd": llm_usd,
+            }
+        },
     )
 
     # v1.3-m6.2: reflector hook. See trial_runner.py for the rationale;
@@ -368,6 +409,10 @@ def run_one_dogfood_task(
         # CEILING-ESCAPE: raw continuous axes (diagnostic only).
         composite_fine_grained=composite_fine_grained,
         pytest_fraction=pytest_fraction,
+        # COST-AXIS: this run's LLM spend (diagnostic only).
+        llm_input_tokens=llm_input_tokens,
+        llm_output_tokens=llm_output_tokens,
+        llm_usd=llm_usd,
     )
 
 
@@ -412,6 +457,12 @@ class TrialRecord:
     # RuntimeError message) so the table no longer flattens every crash to
     # an uninformative "other". None for cells that ran to completion.
     error_detail: str | None = None
+    # COST-AXIS: this trial's LLM spend (input+output tokens, and USD)
+    # carried off the DogfoodResult. DIAGNOSTIC only — the cost-lift
+    # report reads it; selection never does. None for crashed cells.
+    # 0 under fake callers (they don't feed the usage tracker).
+    llm_total_tokens: int | None = None
+    llm_usd: float | None = None
 
 
 # v0.6.1: classification of infrastructure-level LLM exceptions. The point is
@@ -716,6 +767,12 @@ def run_multi_trial(
                     # see sub-binary ON/OFF differences. None-safe: a
                     # no-signal grade leaves this None.
                     composite_fine_grained=result.composite_fine_grained,
+                    # COST-AXIS: per-trial LLM spend (diagnostic only).
+                    llm_total_tokens=(
+                        (result.llm_input_tokens or 0)
+                        + (result.llm_output_tokens or 0)
+                    ),
+                    llm_usd=result.llm_usd,
                 )
                 records.append(rec)
                 if progress is not None:
@@ -813,6 +870,19 @@ def cell_summary(records: list[TrialRecord]) -> dict[str, dict[str, dict]]:
                 if r.composite_fine_grained is not None
             ]
             mean_fine = sum(fine_vals) / len(fine_vals) if fine_vals else None
+            # COST-AXIS: mean LLM spend per trial over cells that carry
+            # signal (None = crashed before compose_and_run returned).
+            # DIAGNOSTIC only — read by the cost-lift report, never by
+            # selection. "Same quality, fewer tokens" is the cheapest
+            # measurable retrieval win (SCALE, arXiv:2601.11147).
+            token_vals = [
+                r.llm_total_tokens for r in rs if r.llm_total_tokens is not None
+            ]
+            usd_vals = [r.llm_usd for r in rs if r.llm_usd is not None]
+            mean_tokens = (
+                sum(token_vals) / len(token_vals) if token_vals else None
+            )
+            mean_usd = sum(usd_vals) / len(usd_vals) if usd_vals else None
             summary[task_key][mode] = {
                 "n": n,
                 "apply_rate": round(applied / n, 2) if n else 0.0,
@@ -823,6 +893,12 @@ def cell_summary(records: list[TrialRecord]) -> dict[str, dict[str, dict]]:
                     round(mean_fine, 3) if mean_fine is not None else None
                 ),
                 "trials_fine": fine_vals,
+                "mean_llm_total_tokens": (
+                    round(mean_tokens, 1) if mean_tokens is not None else None
+                ),
+                "mean_llm_usd": (
+                    round(mean_usd, 6) if mean_usd is not None else None
+                ),
                 "infra_errors": len(infra_records),
                 "error_classes": sorted(
                     {r.error_class for r in rs if r.error_class}

@@ -42,7 +42,7 @@ from urllib.parse import urlparse
 from liquid_org.real_repo.spec import BugCategory, RepoSpec
 
 
-# Default diversity thresholds per v0.9_design.md milestone 3.
+# Default diversity thresholds per design notes milestone 3.
 # Exposed as constants so the validator's tests can override them
 # without changing the production defaults.
 DEFAULT_MIN_REGISTRY_SIZE = 5

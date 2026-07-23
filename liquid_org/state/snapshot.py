@@ -10,7 +10,7 @@ SEED_TALENTS or TopologySuggestions to live org_graphs.
 
 # Why eager-raise on snapshot failure
 
-Per hermes_synthesis.md: the snapshot is the caller's safety net for
+Per design notes: the snapshot is the caller's safety net for
 an irreversible downstream operation. Conservative-fail discipline
 says any failure during snapshot must be loud — the caller's m4 path
 will see the exception, abort, and the live DB remains untouched.
@@ -507,7 +507,7 @@ def rollback_to(
     Raises SnapshotError on:
       - snapshot_id not found under snapshot_dir
       - target_db_path is currently locked (caller must close all
-        live engine connections first — see hermes synthesis: the
+        live engine connections first — see internal analysis: the
         m4 promoter will dispose of its engine before invoking
         rollback in the failure-recovery path)
 
